@@ -203,6 +203,7 @@ pub(crate) fn station_title(kind: ObjectKind) -> &'static str {
         BuildingKind::BlastFurnace => "Плавильная печь",
         BuildingKind::Storage => "Склад",
         BuildingKind::SmithingTable => "Кузнечный стол",
+        BuildingKind::Hut => "Шалаш",
     }
 }
 

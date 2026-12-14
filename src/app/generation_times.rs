@@ -101,7 +101,7 @@ impl GenerationTimes {
     }
 
     /// Число замеров (для тестов и отладки).
-    #[allow(dead_code)]
+    #[cfg(test)]
     pub fn len(&self) -> usize {
         self.samples.len()
     }

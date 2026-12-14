@@ -21,6 +21,12 @@ use super::world::{TilePos, World, WorldPos};
 /// Радиус взаимодействия с тайлом: от существа до центра тайла, в тайлах.
 pub const INTERACT_REACH: f32 = 2.0;
 
+/// Сколько тиков человек остаётся «внутри» шалаша при входе контроллером.
+/// Пока существо захвачено, FSM его не тикает, поэтому срок — страховка на
+/// случай отпускания/загрузки: NPC передают точное время до утра, а игрок
+/// выходит движением или повторным ПКМ. Восемь игровых часов — ночь.
+pub const HUT_STAY_TICKS: u64 = super::time::TICKS_PER_DAY / 4;
+
 /// Сколько тиков непрерывного зажатия ЛКМ ломают постройку.
 pub const BUILDING_BREAK_TICKS: u64 = 80;
 /// Разрыв в тиках между ударами, при котором прогресс ломания сбрасывается:
@@ -688,7 +694,7 @@ pub fn pickup_item(world: &mut World, actor: u64, pos: TilePos) -> bool {
 /// Контейнер станции создаётся вместе с постройкой. `false` — нет цены,
 /// места, далеко или не хватает предметов.
 pub fn build(world: &mut World, actor: u64, pos: TilePos, kind: BuildingKind) -> bool {
-    let Some((item, count)) = super::objects::build_cost(kind) else {
+    let Some(cost) = super::objects::build_cost(kind) else {
         // У постройки нет цены (строятся редактором).
         return false;
     };
@@ -697,8 +703,7 @@ pub fn build(world: &mut World, actor: u64, pos: TilePos, kind: BuildingKind) ->
     }
     // Платим только после проверки места: постройка не может «съесть»
     // предметы и не появиться.
-    let paid = mind_mut(world, actor)
-        .is_some_and(|m| m.inventory.take_items(item, count));
+    let paid = mind_mut(world, actor).is_some_and(|m| m.inventory.take_cost(cost));
     if !paid {
         return false;
     }
@@ -771,11 +776,14 @@ pub fn break_building(world: &mut World, actor: u64, pos: TilePos, tick: u64) ->
         .container_at(pos)
         .map(|c| c.slots.iter().flatten().copied().collect())
         .unwrap_or_default();
-    if let Some((item, count)) = super::objects::build_cost(kind) {
-        world
-            .item_entities
-            .drop_stack(world.seed, center, ItemStack { kind: item, count }, tick);
+    if let Some(cost) = super::objects::build_cost(kind) {
+        for &(item, count) in cost {
+            world
+                .item_entities
+                .drop_stack(world.seed, center, ItemStack { kind: item, count }, tick);
+        }
     }
+
     for stack in contents {
         world.item_entities.drop_stack(world.seed, center, stack, tick);
     }
@@ -796,6 +804,88 @@ pub fn break_building(world: &mut World, actor: u64, pos: TilePos, tick: u64) ->
     }
     true
 }
+
+/// Вход в шалаш. Проверяет, что на тайле шалаш, существо
+/// разумно и тайл в радиусе взаимодействия; занимает место жителя, если
+/// оно свободно. Позиция прижимается к центру тайла, состояние — `Lying`:
+/// рендер такие существа скрывает (`SimEntity::is_inside_hut`), поэтому
+/// человек визуально «пропадает» внутри. `stay_ticks` — срок лежания для
+/// FSM (у контроллера оно не тикает, у ИИ — до утра). `false` — вход
+/// невозможен (не шалаш, далеко, мест нет или уже внутри).
+pub fn enter_hut(world: &mut World, actor: u64, pos: TilePos, stay_ticks: u64) -> bool {
+    let Some(entity) = world.entities.get(actor) else {
+        return false;
+    };
+    if !entity.kind.is_sentient() || entity.is_inside_hut(world) {
+        return false;
+    }
+    if !world
+        .object_at(pos)
+        .is_some_and(|obj| obj.kind == ObjectKind::Building(BuildingKind::Hut)) 
+    {
+        return false;
+    }
+    if !reachable(world, actor, pos) {
+        return false;
+    }
+    if !world.hut_is_resident(pos, actor) && !world.claim_hut(pos, actor) {
+        return false;
+    }
+
+    let center = WorldPos::of_tile_center(pos);
+    let Some(entity) = world.entities.get_mut(actor) else {
+        return false;
+    };
+    if let Some(facing) = super::entities::screen_facing(center.x - entity.pos.x, center.y - entity.pos.y)
+    {
+        entity.facing = facing;
+    }
+    entity.state = EntityState::Lying;
+    entity.state_ticks = 0;
+    entity.state_duration = stay_ticks.max(1);
+    entity.pos = center;
+    entity.prev_pos = center;
+    entity.target = center;
+    entity.stuck_ticks = 0;
+    if let Some(mind) = entity.mind.as_mut() {
+        mind.known_hut = Some(pos);
+    }
+    true
+}
+
+pub fn exit_hut(world: &mut World, actor: u64) -> bool {
+    let Some(entity) = world.entities.get(actor) else {
+        return false;
+    };
+    if !entity.is_inside_hut(world) {
+        return false;
+    }
+    {
+        let Some(entity) = world.entities.get_mut(actor) else {
+            return false;
+        };
+        entity.state = EntityState::Standing;
+        entity.state_ticks = 0;
+        entity.state_duration = super::time::TICKS_PER_SEC as u64;
+        entity.target = entity.pos;
+        entity.stuck_ticks = 0;
+    }
+    world.release_hut_claims(actor);
+    true
+}
+
+pub fn use_hut(world: &mut World, actor: u64, pos: TilePos, stay_ticks: u64) -> bool {
+    let inside_this = world
+        .entities
+        .get(actor)
+        .is_some_and(|entity| entity.is_inside_hut(world) && entity.pos.tile() == pos);
+    if inside_this {
+        exit_hut(world, actor)
+    } else {
+        enter_hut(world, actor, pos, stay_ticks)
+    }
+}
+
 
 /// Бросает один предмет из выбранного слота в сторону тайла (бинд
 /// «Бросить предмет»). Предмет «пролетает» до `THROW_DISTANCE_TILES`.

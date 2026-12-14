@@ -1,7 +1,7 @@
 //! Тесты автономного поведения людей (ИИ выживания, simulation/ai.rs):
 //! голодный человек ищет еду, ночью идёт к костру.
 
-use crate::simulation::entities::{EntityKind, HumanGoal};
+use crate::simulation::entities::{EntityKind, EntityState, HumanGoal};
 use crate::simulation::hunger::Hunger;
 use crate::simulation::items::ItemKind;
 use crate::simulation::objects::{BuildingKind, WorldObject};
@@ -10,7 +10,6 @@ use crate::simulation::world::{TilePos, World, WorldPos, WorldSize};
 
 /// Тик, соответствующий началу часа `hour` первых суток (1 игровой час
 /// = 300 тиков: 3600 игровых секунд / 12 секунд на тик).
-#[allow(dead_code)]
 fn hour_tick(hour: u32) -> u64 {
     u64::from(hour) * 300
 }
@@ -377,4 +376,42 @@ fn hunter_cook_storage_chain() {
     assert!(saw_raw_on_storage, "охотник должен положить мясо на склад");
     assert!(saw_cooked_on_storage, "повар должен приготовить еду на складе");
     assert!(saw_eater_food, "голодный человек должен взять готовую еду со склада");
+}
+
+/// Ночью человек предпочитает шалаш костру: занимает место, доходит и
+/// ложится спать до утра.
+#[test]
+fn human_sleeps_in_hut_at_night() {
+    let mut world = World::new(WorldSize::new(256), 1);
+    let human_pos = TilePos { x: 20, y: 20 };
+    let hut_pos = TilePos { x: 25, y: 20 };
+    let fire_pos = TilePos { x: 19, y: 20 };
+    for x in 18..=27 {
+        world.set_terrain(TilePos { x, y: 20 }, TileType::Grass);
+    }
+    world.set_object(hut_pos, Some(WorldObject::building(BuildingKind::Hut)));
+    world.set_object(fire_pos, Some(WorldObject::building(BuildingKind::Campfire)));
+    let id = world
+        .entities
+        .spawn(EntityKind::Human, WorldPos::of_tile_center(human_pos));
+
+    let start = hour_tick(22);
+    let mut saw_hut_goal = false;
+    for tick in start..start + 300 {
+        world.tick_entities(tick, None);
+        saw_hut_goal |= matches!(
+            world.entities.get(id).unwrap().mind.and_then(|m| m.goal),
+            Some(HumanGoal::Hut(_))
+        );
+    }
+    assert!(saw_hut_goal, "ночью человек должен выбрать шалаш");
+    assert!(
+        world.hut_is_resident(hut_pos, id),
+        "человек должен занять место в шалаше"
+    );
+    let entity = world.entities.get(id).unwrap();
+    assert_eq!(entity.state, EntityState::Lying, "в шалаше человек лежит");
+    assert!(entity.is_inside_hut(&world), "в шалаше человек скрыт внутри");
+    let dist = entity.pos.dist(WorldPos::of_tile_center(hut_pos));
+    assert!(dist <= 1.0, "человек должен дойти до шалаша, дистанция {dist}");
 }

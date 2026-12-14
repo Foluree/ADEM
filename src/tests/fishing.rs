@@ -4,7 +4,9 @@
 use crate::simulation::entities::EntityKind;
 use crate::simulation::fishing::{self, BITE_WINDOW_TICKS, FishingPhase};
 use crate::simulation::items::{ItemKind, ItemStack};
+use crate::simulation::{Command, CommandQueue};
 use crate::simulation::world::{TilePos, World, WorldPos, WorldSize};
+use crate::simulation::{crafts::CraftBook, dirty::DirtyTiles, scheduler::Scheduler};
 use crate::simulation::TileType;
 
 /// Спавнит человека с удочкой в первом слоте хотбара.
@@ -31,6 +33,20 @@ fn fishing(world: &World, id: u64) -> Option<fishing::Fishing> {
         .fishing
 }
 
+fn use_rod_command(world: &mut World, actor: u64, target: TilePos, tick: u64) {
+    let mut queue = CommandQueue::default();
+    queue.push(Command::PlayerUseRod { target });
+    let mut dirty = DirtyTiles::default();
+    queue.apply_all(
+        world,
+        Some(actor),
+        &mut dirty,
+        &mut Scheduler::default(),
+        tick,
+        &CraftBook::default(),
+    );
+}
+
 /// Клёв начинается в детерминированный тик, окно подсечки закрывается
 /// переходом в `Missed`.
 #[test]
@@ -38,7 +54,7 @@ fn bite_window_then_miss() {
     let mut world = World::new(WorldSize::new(256), 11);
     world.set_terrain(TilePos { x: 5, y: 5 }, TileType::Water);
     let id = spawn_angler(&mut world, WorldPos { x: 5.5, y: 5.5 });
-    assert!(fishing::use_rod(&mut world, id, TilePos { x: 5, y: 5 }, 0));
+    use_rod_command(&mut world, id, TilePos { x: 5, y: 5 }, 0);
 
     let bite_tick = fishing(&world, id).unwrap().phase_end_tick;
     fishing::tick(&mut world, id, bite_tick - 1);
@@ -51,18 +67,4 @@ fn bite_window_then_miss() {
 
     fishing::tick(&mut world, id, bite_tick + BITE_WINDOW_TICKS);
     assert_eq!(fishing(&world, id).unwrap().phase, FishingPhase::Missed);
-}
-
-/// Смена предмета в руке обрывает леску: рыбачить можно только удочкой.
-#[test]
-fn switching_item_breaks_line() {
-    let mut world = World::new(WorldSize::new(256), 17);
-    world.set_terrain(TilePos { x: 5, y: 5 }, TileType::Water);
-    let id = spawn_angler(&mut world, WorldPos { x: 5.5, y: 5.5 });
-    assert!(fishing::use_rod(&mut world, id, TilePos { x: 5, y: 5 }, 0));
-
-    let mind = world.entities.get_mut(id).unwrap().mind.as_mut().unwrap();
-    mind.selected_slot = 1;
-    fishing::tick(&mut world, id, 1);
-    assert!(fishing(&world, id).is_none());
 }

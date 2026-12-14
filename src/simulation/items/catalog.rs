@@ -44,7 +44,7 @@ pub enum ItemKind {
     Arrow,
     /// Деревянный лук.
     Bow,
-    /// Кольчужный шлем (крафтов пока нет).
+    /// Кольчужный шлем.
     HelmetChainmail,
     /// Кольчужная кираса.
     ChestplateChainmail,
@@ -169,7 +169,7 @@ pub enum ItemKind {
     RawSilver,
     /// Оловянная руда.
     RawTin,
-    /// Медный топор (крафтов пока нет).
+    /// Медный топор.
     AxeCopper,
     /// Медный молот.
     HammerCopper,

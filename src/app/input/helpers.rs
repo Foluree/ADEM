@@ -86,6 +86,10 @@ pub(crate) fn entity_at(
     let mut nearest: Option<(u64, f32)> = None;
 
     for entity in world.entities.iter() {
+        // Существо в шалаше визуально скрыто — курсором не выделяется.
+        if entity.is_inside_hut(world) {
+            continue;
+        }
         // Радиус выделения: только существа рядом с курсором.
         if entity.pos.dist(cursor_tiles) > ENTITY_PICK_RADIUS_TILES {
             continue;

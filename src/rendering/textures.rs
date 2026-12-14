@@ -30,7 +30,7 @@ use crate::simulation::{
 };
 
 /// Число слотов `ObjectKind` (природные 0–4 и постройки 5–11).
-const OBJECT_KIND_SLOTS: usize = 12;
+const OBJECT_KIND_SLOTS: usize = 13;
 
 /// Число текстур стадий культур (плотная раскладка `[культура][стадия]`).
 const CROP_TEXTURE_COUNT: usize = CROP_KIND_COUNT * MAX_CROP_STAGES;
@@ -117,7 +117,7 @@ pub(crate) struct GameTextures {
     /// Природные объекты в порядке `ObjectKind::ALL`.
     natural_objects: [Handle<Image>; 5],
     /// Постройки в порядке `BuildingKind::ALL`; у каждой — один «фейс».
-    buildings: [Handle<Image>; 7],
+    buildings: [Handle<Image>; 8],
     /// Предметы по дискриминанту `ItemKind`.
     items: [Handle<Image>; ITEM_KIND_COUNT],
     /// Существа по `EntityKind as usize` (Wolf, Human, Rabbit).
@@ -1070,6 +1070,7 @@ fn texture_path(key: TextureKey) -> String {
                 BuildingKind::BlastFurnace => "textures/buildings/blast_furnace_front.png",
                 BuildingKind::Storage => "textures/buildings/storage.png",
                 BuildingKind::SmithingTable => "textures/buildings/smithing_table_front.png",
+                BuildingKind::Hut => "textures/buildings/hut.png",
             },
         },
         TextureKey::AppleTreeEmpty => "textures/objects/apple_tree_empty.png",

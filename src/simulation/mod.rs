@@ -74,7 +74,7 @@ pub use actions::{INTERACT_REACH};
 pub use world::WorldPos;
 pub use scheduler::{Scheduler, Task, TaskId, TaskKind};
 pub use settlement::{SETTLEMENT_RADIUS_TILES, Settlement, Settlements};
-pub use tile::{ResourceKind, Tile, TileType};
+pub use tile::{ResourceKind, TileType};
 pub use time::{GameClock, Month, Season};
 pub use vegetation::{after_tile_changed, apply_task, seed_all};
 pub use world::{ChunkPos, TilePos, World, WorldSize, TILE_SIZE, split_tile, tile_pos};

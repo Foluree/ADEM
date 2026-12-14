@@ -1787,7 +1787,7 @@ struct MeshBuffers {
 }
 
 /// Публичная обёртка без внешнего scratch — для тестов и разовых вызовов.
-#[allow(dead_code)]
+#[cfg(test)]
 pub(crate) fn build_block_mesh(
     world: &World,
     block: BlockPos,

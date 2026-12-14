@@ -371,7 +371,7 @@ fn save_roundtrip_human_mind() {
         Some(ItemStack { kind: ItemKind::BootsChainmail, count: 1 })
     );
     assert_eq!(inv.trash, Some(ItemStack { kind: ItemKind::Rock, count: 5 }));
-    // Секция одежды существует и пуста (предметов одежды пока нет).
+    // Секция одежды существует и пуста.
     assert_eq!(restored.inventory.clothes, [None; 4]);
 
     // Roundtrip побайтово: transient-поля в файл не пишутся, поэтому
@@ -504,5 +504,35 @@ fn generation_places_moss_patches_in_forest() {
     assert_eq!(
         world.chunks[0].terrain, again.chunks[0].terrain,
         "рельеф первого чанка должен совпадать при повторной генерации"
+    );
+}
+
+/// Заявки на ночлег в шалашах переживают сохранение: жители остаются
+/// привязанными к своим шалашам.
+#[test]
+fn save_roundtrip_hut_claims_r45() {
+    use crate::simulation::entities::EntityKind;
+    use crate::simulation::objects::{BuildingKind, WorldObject};
+    use crate::simulation::save::{load_game, save_game};
+    use crate::simulation::time::GameClock;
+    use crate::simulation::world::WorldPos;
+    use crate::simulation::Scheduler;
+
+    let mut world = crate::simulation::world::World::new(WorldSize::new(256), 1);
+    let pos = TilePos { x: 10, y: 10 };
+    let id = world
+        .entities
+        .spawn(EntityKind::Human, WorldPos::of_tile_center(pos));
+    world.set_object(pos, Some(WorldObject::building(BuildingKind::Hut)));
+    assert!(world.claim_hut(pos, id));
+
+    let clock = GameClock { tick: 0 };
+    let bytes = save_game(&world, &clock, &Scheduler::default(), "0.1.0");
+    let loaded = load_game(&bytes).expect("сохранение должно разбираться");
+
+    assert_eq!(
+        loaded.world.hut_claim(pos).map(|claim| claim.residents),
+        Some([id, 0]),
+        "заявка на шалаш должна пережить файл"
     );
 }

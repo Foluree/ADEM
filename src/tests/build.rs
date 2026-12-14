@@ -244,3 +244,61 @@ fn building_break_ignores_natural_objects() {
     assert_eq!(world.object_at(pos), Some(&WorldObject::tree()));
 }
 
+/// Шалаш вмещает двух жителей: третий не заселяется, а снос освобождает заявку целиком.
+#[test]
+fn hut_claims_two_residents_and_frees_on_break() {
+    let (mut world, actor, pos) = setup();
+    world.set_object(pos, Some(WorldObject::building(BuildingKind::Hut)));
+    let second = world
+        .entities
+        .spawn(EntityKind::Human, WorldPos::of_tile_center(pos));
+    let third = world
+        .entities
+        .spawn(EntityKind::Human, WorldPos::of_tile_center(pos));
+
+    assert!(world.claim_hut(pos, actor));
+    assert!(world.claim_hut(pos, second));
+    assert!(!world.claim_hut(pos, third), "третьему места нет");
+    assert_eq!(
+        world.hut_claim(pos).map(|claim| claim.residents),
+        Some([actor, second])
+    );
+
+    world.set_object(pos, None);
+    assert!(world.hut_claim(pos).is_none(), "снесли шалаш — заявки нет");
+}
+
+/// Смерть жителя освобождает его место в шалаше.
+#[test]
+fn hut_claim_released_on_death() {
+    let (mut world, actor, pos) = setup();
+    world.set_object(pos, Some(WorldObject::building(BuildingKind::Hut)));
+    assert!(world.claim_hut(pos, actor));
+
+    crate::simulation::combat::kill_entity(&mut world, actor, 0);
+
+    assert!(world.hut_claim(pos).is_none(), "место умершего свободно");
+}
+
+/// Выход движением (без повторного ПКМ) освобождает место жителя на
+/// ближайшем тике симуляции: слот шалаша не «протекает».
+#[test]
+fn hut_claim_released_when_resident_walks_out() {
+    let (mut world, actor, pos) = setup();
+    world.set_object(pos, Some(WorldObject::building(BuildingKind::Hut)));
+
+    let mut queue = CommandQueue::default();
+    queue.push(Command::PlayerUseHut { pos });
+    apply(&mut queue, &mut world, actor);
+    assert!(world.hut_is_resident(pos, actor), "после входа место занято");
+
+    // Контроллер выставил ходьбу; тик мира чистит заявку вышедшего.
+    actions::step_direction(&mut world, actor, (1.0, 0.0));
+    world.tick_entities(1, Some(actor));
+
+    assert!(
+        !world.hut_is_resident(pos, actor),
+        "вышедший движением больше не жилец"
+    );
+    assert!(world.hut_has_space(pos), "место снова свободно");
+}

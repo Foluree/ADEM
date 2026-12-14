@@ -31,7 +31,7 @@ stats.json
 progress.json
 achievements.json
 
-
+flamegraph.*
 changes.diff
 generation_times.json
 opencode.json

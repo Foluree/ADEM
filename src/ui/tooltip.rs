@@ -13,8 +13,10 @@ use bevy::picking::Pickable;
 use bevy::prelude::*;
 
 use crate::app::state::{GameMode, GameState, MenuKind};
+use crate::simulation::armor::protection_of;
 use crate::simulation::containers;
-use crate::simulation::items::{HAND_ATTACK, ItemKind, SlotRef, ITEM_KIND_COUNT};
+use crate::simulation::crops::CropKind;
+use crate::simulation::items::{HAND_ATTACK, ItemClass, ItemKind, SlotRef, ITEM_KIND_COUNT};
 use crate::simulation::knowledge::{KnowledgeCatalog, KnowledgeSet};
 use crate::simulation::time::TICKS_PER_SEC;
 use crate::ui::UiFont;
@@ -109,11 +111,17 @@ impl ItemTooltipStats {
         for (index, kind) in ItemKind::ALL.into_iter().enumerate() {
             debug_assert_eq!(kind as usize, index, "порядок ItemKind::ALL");
             let weapon = kind.weapon_stats();
-            let mut lines = Vec::with_capacity(3);
+            let mut lines = Vec::with_capacity(4);
             if let Some(weapon) = weapon {
                 lines.push(StatLine {
                     text: format!("Сила атаки: {:.1}", weapon.damage),
                     color: style::STAT_DAMAGE,
+                });
+            }
+            if matches!(kind.class(), ItemClass::Armor(_)) {
+                lines.push(StatLine {
+                    text: format!("Броня: {:.1}", protection_of(kind)),
+                    color: style::STAT_ARMOR,
                 });
             }
             let food = kind.food_value();
@@ -130,6 +138,12 @@ impl ItemTooltipStats {
                 lines.push(StatLine {
                     text: format!("Скорость атаки: {:.1}", per_second),
                     color: style::STAT_ATTACK_SPEED,
+                });
+            }
+            if CropKind::from_seed_item(kind).is_some() {
+                lines.push(StatLine {
+                    text: "Можно посадить".to_owned(),
+                    color: style::PLANTABLE,
                 });
             }
             items.push(ItemStats { lines });

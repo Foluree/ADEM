@@ -8,16 +8,16 @@ use super::combat::{Projectile, StuckSpear};
 use super::containers::Container;
 use super::crafts::CraftBook;
 use super::crops::Crop;
-use super::entities::{EntityStore, FaunaScratch, LandSearchScratch};
+use super::entities::{EntityState, EntityStore, FaunaScratch, LandSearchScratch};
 use super::heightmap::SEA_LEVEL;
 use super::item_entity::{ItemEntities, ItemEntity, ItemScratch};
 use super::items::ItemStack;
 use super::knowledge::KnowledgeCatalog;
-use super::objects::{ObjectKind, WorldObject};
+use super::objects::{BuildingKind, ObjectKind, WorldObject};
 use super::settlement::Settlements;
 use super::spatial_index::ObjectIndex;
 #[allow(unused_imports)]
-use super::tile::{ResourceKind, Tile, TileType};
+use super::tile::{ResourceKind, TileType};
 
 /// Размер мира в тайлах по стороне.
 ///
@@ -85,6 +85,14 @@ impl WorldPos {
         }
     }
 
+    /// Тайл, в котором находится точка (округление вниз по обеим осям).
+    pub fn tile(self) -> TilePos {
+        TilePos {
+            x: self.x.floor() as i32,
+            y: self.y.floor() as i32,
+        }
+    }
+
     /// Расстояние до другой позиции, тайлов.
     pub fn dist(self, other: Self) -> f32 {
         let dx = self.x - other.x;
@@ -124,6 +132,8 @@ pub struct World {
     /// Прогресс ломания построек (транзиент, в сейв не пишется): тики
     /// непрерывного зажатия ЛКМ по постройке. Ключ — тайл постройки.
     pub building_breaks: HashMap<TilePos, BuildingBreak>,
+    /// Жители своих домов.
+    pub hut_claims: HashMap<TilePos, HutClaim>,
     /// Прогресс рубки деревьев (транзиент, в сейв не пишется): число
     /// принятых ударов топором по тайлу и тик последнего удара. Ключ —
     /// тайл дерева; дерево падает с `TREE_CHOP_HITS`-го удара.
@@ -195,6 +205,11 @@ pub(crate) struct AiScratch {
     pub(crate) study_requests: Vec<(u64, u64, u16)>,
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct HutClaim {
+    pub residents: [u64; 2],
+}
+
 impl World {
     /// Сколько чанков по стороне для данного размера мира.
     pub fn chunks_per_side(size: WorldSize) -> u32 {
@@ -233,6 +248,7 @@ impl World {
         bytes += (self.stuck_spears.capacity() as u64) * size_of::<StuckSpear>();
         bytes += (self.item_entities.len() as u64) * size_of::<ItemEntity>();
         bytes += map_bytes::<TilePos, BuildingBreak>(self.building_breaks.len());
+        bytes += map_bytes::<TilePos, HutClaim>(self.hut_claims.len());
         bytes += map_bytes::<TilePos, TreeChop>(self.tree_chops.len());
         bytes += self.settlements.memory_bytes();
         bytes += self.climate.memory_bytes();
@@ -259,6 +275,7 @@ impl World {
             next_projectile_id: 0,
             item_entities: ItemEntities::default(),
             building_breaks: HashMap::new(),
+            hut_claims: HashMap::new(),
             tree_chops: HashMap::new(),
             fauna_scratch: FaunaScratch::default(),
             entity_scratch: EntityScratch::default(),
@@ -353,7 +370,7 @@ impl World {
 
     /// Меняет ресурс тайла; `None` или нулевое количество убирает запись —
     /// слой разреженный, пустые тайлы в нём не хранятся.
-    #[allow(dead_code)] // генерация пишет слой чанка напрямую; API нужен тестам
+    #[cfg(test)]// генерация пишет слой чанка напрямую; API нужен тестам
     pub fn set_resource(&mut self, pos: TilePos, kind: ResourceKind, amount: u16) {
         let (cpos, idx) = split_tile_pos(pos);
         let chunk = self.chunk_mut(cpos);
@@ -373,6 +390,9 @@ impl World {
         }
         if let Some(old) = old {
             self.object_index.remove(pos, old.kind);
+            if old.kind == ObjectKind::Building(BuildingKind::Hut) {
+                self.hut_claims.remove(&pos);
+            }
         }
         let (cpos, idx) = split_tile_pos(pos);
         let mut inserted = None;
@@ -504,10 +524,90 @@ impl World {
         self.set_container(pos, container);
     }
 
-    /// Item-сущность по id (для рендера и отладки).
-    #[allow(dead_code)] // используется рендером/тестами через ItemEntities::get
-    pub fn item_entity(&self, id: u64) -> Option<&ItemEntity> {
-        self.item_entities.get(id)
+    #[cfg(test)]
+    pub fn hut_claim(&self, pos: TilePos) -> Option<&HutClaim> {
+        self.hut_claims.get(&pos)
+    }
+
+    pub fn hut_has_space(&self, pos: TilePos) -> bool {
+        self.hut_claims.get(&pos).is_none_or(HutClaim::has_space)
+    }
+
+    pub fn hut_is_resident(&self, pos: TilePos, id: u64) -> bool {
+        self.hut_claims
+            .get(&pos)
+            .is_some_and(|claim| claim.is_resident(id))
+    }
+
+    pub fn claim_hut(&mut self, pos: TilePos, id: u64) -> bool {
+        if !self
+            .object_at(pos)
+            .is_some_and(|obj| obj.kind == ObjectKind::Building(BuildingKind::Hut))
+            {
+                return false;
+            }
+            self.hut_claims.entry(pos).or_default().add(id)
+    }
+
+    pub fn release_hut_claims(&mut self, id: u64) {
+        self.hut_claims.retain(|_, claim| {
+            claim.remove(id);
+            !claim.is_empty()
+        });
+    }
+
+    /// Снимает места жителей, которые уже не лежат внутри своего дома:
+    /// выход движением, утренняя цель ИИ, захват контроллером или
+    /// перетаскивание меняют состояние/тайл без вызова
+    /// `release_hut_claims`.
+    pub(crate) fn prune_hut_claims(&mut self) {
+        if self.hut_claims.is_empty() {
+            return;
+        }
+        let entities = &self.entities;
+        self.hut_claims.retain(|&pos, claim| {
+            for id in claim.residents.into_iter().filter(|&id| id != 0) {
+                let inside = entities
+                    .get(id)
+                    .is_some_and(|e| e.state == EntityState::Lying && e.pos.tile() == pos);
+                if !inside {
+                    claim.remove(id);
+                }
+            }
+            !claim.is_empty()
+        });
+    }
+}
+
+impl HutClaim {
+    pub fn has_space(&self) -> bool {
+        self.residents.contains(&0)
+    }
+    pub fn is_resident(&self, id: u64) -> bool {
+        self.residents.contains(&id)
+    }
+    pub fn add(&mut self, id: u64) -> bool {
+        if id == 0 {
+            return false;
+        }
+        if self.is_resident(id) {
+            return true;
+        }
+        let Some(slot) = self.residents.iter_mut().find(|slot| **slot == 0) else {
+            return false;
+        };
+        *slot = id;
+        true
+    }
+    pub fn remove(&mut self, id: u64) {
+        for slot in &mut self.residents {
+            if *slot == id {
+                *slot = 0;
+            }
+        }
+    }
+    pub fn is_empty(&self) -> bool {
+        self.residents == [0; 2]
     }
 }
 

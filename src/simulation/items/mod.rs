@@ -251,6 +251,30 @@ impl Inventory {
         true
     }
 
+    /// Списывает плату из нескольких видов предметов одной операцией.
+    /// `false` — хотя бы одного вида не хватает, тогда ничего не списано.
+    /// Виды в цене уникальны (см. `objects::build_cost`), поэтому проверка
+    /// наличия по каждому виду достаточна для атомарности.
+    pub fn take_cost(&mut self, cost: &[(ItemKind, u32)]) -> bool {
+        for &(kind, count) in cost {
+            let available: u32 = self
+                .items
+                .iter()
+                .flatten()
+                .filter(|stack| stack.kind == kind)
+                .map(|stack| stack.count)
+                .sum();
+            if available < count {
+                return false;
+            }
+        }
+        for &(kind, count) in cost {
+            let taken = self.take_items(kind, count);
+            debug_assert!(taken, "наличие проверено до списания");            
+        }
+        true
+    }
+
     /// Слоты секции (view для UI и обходов).
     pub fn area(&self, area: SlotArea) -> &[Option<ItemStack>] {
         match area {

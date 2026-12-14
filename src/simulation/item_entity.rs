@@ -219,7 +219,7 @@ impl ItemEntities {
     }
 
     /// Сущность по id (для рендера).
-    #[allow(dead_code)] // читается тестами/будущими системами
+    #[cfg(test)] // читается тестами/будущими системами
     pub fn get(&self, id: u64) -> Option<&ItemEntity> {
         self.items.iter().find(|entity| entity.id == id)
     }

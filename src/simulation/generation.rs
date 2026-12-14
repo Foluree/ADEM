@@ -39,7 +39,7 @@ use height::{
 use hydrology::{build_hydrology, WaterKind};
 use super::noise::{fbm, smoothstep};
 
-#[allow(unused_imports)] // используется тестами через `generation::*`
+#[cfg(test)] // используется тестами через `generation::*`
 pub(crate) use height::{elevation_at, height_for_elevation};
 
 /// Масштаб шума мха, тайлов: мелкий масштаб даёт пятна-области, а не крап.
@@ -51,7 +51,7 @@ const MOSS_THRESHOLD: f32 = 0.64;
 const BEACH_MAX_DIST: u8 = 2;
 
 /// Сгенерировать мир: рельеф + вода + ресурсы + объекты + существа.
-#[allow(dead_code)] // синхронный вариант для тестов; игра идёт через cancellable
+#[cfg(test)] // синхронный вариант для тестов; игра идёт через cancellable
 pub fn generate_world(size: WorldSize, seed: u64) -> World {
     generate_world_cancellable(size, seed, &|| false, &|_| {})
         .expect("generation without cancellation always completes")

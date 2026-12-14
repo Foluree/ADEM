@@ -96,8 +96,10 @@ pub(crate) fn update_build_hologram(
     // Правило установки дублирует проверку команды: голограмма —
     // предсказание результата, а не источник истины (финальную проверку
     // всё равно делает симуляция при применении команды).
-    let affordable =
-        build_cost(kind).is_none_or(|(item, count)| mind.inventory.count_of(item) >= count);
+    let affordable = build_cost(kind).is_none_or(|cost| {
+        cost.iter()
+            .all(|&(item, count)| mind.inventory.count_of(item) >= count)
+    });
     let actor = state.controlled.unwrap_or(0);
     let valid = affordable
         && buildable_at(world, tile)

@@ -34,8 +34,8 @@ pub enum KnowledgeKind {
     Social,
 }
 
+#[allow(unused)]
 impl KnowledgeKind {
-    #[allow(dead_code)]
     pub fn label(self) -> &'static str {
         match self {
             KnowledgeKind::Technology => "Технология",
@@ -171,11 +171,6 @@ impl KnowledgeCatalog {
         self.entries.is_empty()
     }
 
-    #[allow(dead_code)]
-    pub fn entries(&self) -> &[KnowledgeInfo] {
-        &self.entries
-    }
-
     pub fn get(&self, index: u16) -> Option<&KnowledgeInfo> {
         self.entries.get(index as usize)
     }
@@ -273,7 +268,7 @@ impl KnowledgeSet {
         Self { bits }
     }
 
-    #[allow(dead_code)]
+    #[cfg(test)]
     pub fn clear(&mut self) {
         self.bits = [0; WORDS];
     }

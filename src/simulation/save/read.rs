@@ -12,11 +12,11 @@ use crate::simulation::items::{
     Inventory, ItemKind, ItemStack, SlotArea, ARMOR_SLOTS, BAUBLE_SLOTS, CLOTHES_SLOTS, MISC_SLOTS,
 };
 use crate::simulation::needs::NeedKind;
-use crate::simulation::objects::{ObjectKind, ObjectStage, WorldObject};
+use crate::simulation::objects::{BuildingKind, ObjectKind, ObjectStage, WorldObject};
 use crate::simulation::scheduler::{Scheduler, SchedulerSnapshot, Task, TaskKind};
 use crate::simulation::settlement::{Settlement, Settlements};
 use crate::simulation::tile::{ResourceKind, TileType};
-use crate::simulation::world::{ChunkPos, TilePos, World, WorldPos};
+use crate::simulation::world::{ChunkPos, HutClaim, TilePos, World, WorldPos};
 use super::validate::{validate_container_layer, validate_scheduler_tick, validate_world_size};
 use super::{SaveError, SaveHeader, SavedGame, MAGIC, SAVE_FORMAT_VERSION};
 
@@ -113,6 +113,8 @@ pub fn load_game(bytes: &[u8]) -> Result<SavedGame, SaveError> {
 
     // Поселения.
     let settlements = read_settlements(&mut r, size.tiles())?;
+
+    let hut_claims = read_hut_claims(&mut r, side)?;
 
     // Снаряды и воткнутые копья.
     let next_projectile_id = r.read_u64()?;
@@ -211,9 +213,23 @@ pub fn load_game(bytes: &[u8]) -> Result<SavedGame, SaveError> {
         knowledge: Default::default(),
         craft_book: Default::default(),
         settlements,
+        hut_claims,
         object_index: Default::default(),
         render_dirty: Vec::new(),
     };
+    for (&pos, claim) in &world.hut_claims {
+        if !world
+            .object_at(pos)
+            .is_some_and(|obj| obj.kind == ObjectKind::Building(BuildingKind::Hut))
+        {
+            return Err(SaveError::BadData("заявка дома без дома"));
+        }
+        for &resident in &claim.residents {
+            if resident != 0 && world.entities.get(resident).is_none() {
+                return Err(SaveError::BadData("житель дома не найден"));
+            }
+        }
+    }
     world.rebuild_object_index();
     Ok(SavedGame {
         seed,
@@ -505,6 +521,43 @@ fn read_mind(r: &mut Reader<'_>) -> Result<Option<HumanMind>, SaveError> {
         Some(crate::simulation::TilePos { x, y })
     };
     Ok(Some(mind))
+}
+
+fn read_hut_claims(
+    r: &mut Reader<'_>,
+    side: u32,
+) -> Result<std::collections::HashMap<TilePos, HutClaim>, SaveError> {
+    let count = r.read_u32()?;
+    if count > 1_000_000 {
+        return Err(SaveError::BadData("слишком много заявок шалашей"));
+    }
+    let mut claims = std::collections::HashMap::with_capacity(count as usize);
+    let mut seen_residents = std::collections::HashSet::with_capacity(count as usize * 2);
+    for _ in 0..count {
+        let pos = TilePos {
+            x: r.read_u32()? as i32,
+            y: r.read_u32()? as i32,
+        };
+        if pos.x < 0 || pos.y < 0 || pos.x >= side as i32 || pos.y >= side as i32 {
+            return Err(SaveError::BadData("шалаш вне мира"));
+        }
+        let mut residents = [0_u64; 2];
+        for slot in &mut residents {
+            let resident = r.read_u64()?;
+            if resident != 0 && !seen_residents.insert(resident) {  
+                return Err(SaveError::BadData("человек в двух домах"));
+            }
+            *slot = resident;
+        }
+        let claim = HutClaim { residents };
+        if claim.is_empty() {
+            return Err(SaveError::BadData("пустая заявка дома"));
+        }
+        if claims.insert(pos, claim).is_some() {
+            return Err(SaveError::BadData("дубликат тайла дома"));
+        }
+    }
+    Ok(claims)
 }
 
 // ---------- Снаряды и воткнутые копья ----------

@@ -39,7 +39,7 @@ pub(crate) const ELEV_HIGH: f32 = 0.86;
 /// (≈16 тайлов).
 pub(crate) const STONE_HEIGHT: u8 = 24;
 pub(crate) const MOUNTAIN_HEIGHT: u8 = 65;
-#[allow(dead_code)] // используется тестами кривой высот и комментарием шейдера
+#[cfg(test)] // используется тестами кривой высот и комментарием шейдера
 pub(crate) const SNOW_HEIGHT: u8 = 142;
 /// Верхняя граница леса, уровней.
 pub(crate) const TREE_LINE: u8 = 97;
@@ -149,7 +149,7 @@ pub(crate) fn height_for_elevation_sub(elevation: f32) -> u16 {
 }
 
 /// Публичная кривая в уровнях финального слоя (для тестов и диагностики).
-#[allow(dead_code)]
+#[cfg(test)]
 pub(crate) fn height_for_elevation(elevation: f32) -> u8 {
     let sub = height_for_elevation_sub(elevation);
     ((sub + HEIGHT_SUB / 2) / HEIGHT_SUB).min(HEIGHT_MAX as u16) as u8
@@ -234,7 +234,7 @@ pub(crate) fn elevation_at_for(
 }
 
 /// Публичная обёртка для тестов и диагностики: архетип выводится из seed.
-#[allow(dead_code)]
+#[cfg(test)]
 pub(crate) fn elevation_at(x: i32, y: i32, size: i32, seed: u64) -> f32 {
     elevation_at_for(x, y, size, seed, MapArchetype::for_seed(seed))
 }

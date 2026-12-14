@@ -56,7 +56,7 @@ pub struct ClimateMap {
 impl ClimateMap {
     /// Строит карту из seed и размера мира. Вместе с влажностью — общий
     /// проход `build_climate_maps` (warp считается один раз на ячейку).
-    #[allow(dead_code)] // используется тестами напрямую
+    #[cfg(test)] // используется тестами напрямую
     pub fn new(tiles: u32, seed: u64) -> Self {
         build_climate_maps(tiles, seed).0
     }
@@ -154,13 +154,13 @@ impl MoistureMap {
 
     /// Базовая карта влажности из seed. Как и температура, строится из
     /// seed в `World::new` и не сохраняется.
-    #[allow(dead_code)] // используется тестами напрямую
+    #[cfg(test)] // используется тестами напрямую
     pub fn new(tiles: u32, seed: u64) -> Self {
         build_climate_maps(tiles, seed).1
     }
 
     /// Сторона карты в ячейках.
-    #[allow(dead_code)] // используется тестами напрямую
+    #[cfg(test)] // используется тестами напрямую
     pub fn side(&self) -> usize {
         self.side
     }

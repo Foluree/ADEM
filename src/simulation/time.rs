@@ -20,7 +20,6 @@ pub const SECS_PER_MONTH: u64 = SECS_PER_DAY * DAYS_PER_MONTH as u64;
 pub const SECS_PER_YEAR: u64 = SECS_PER_MONTH * MONTHS_PER_YEAR as u64;
 pub const TICKS_PER_DAY: u64 = SECS_PER_DAY / GAME_SECS_PER_TICK as u64;
 pub const TICKS_PER_MONTH: u64 = TICKS_PER_DAY * DAYS_PER_MONTH as u64;
-#[allow(dead_code)] // используется в тестах и при балансировке
 pub const TICKS_PER_YEAR: u64 = TICKS_PER_MONTH * MONTHS_PER_YEAR as u64;
 
 /// Границы переходов суток в часах: рассвет 5–7, закат 18–20.
@@ -169,7 +168,7 @@ impl GameClock {
     }
 
     /// Текущий сезон.
-    #[allow(dead_code)] // используется тестами; в дате UI показывается месяц
+    #[cfg(test)] // используется тестами; в дате UI показывается месяц
     pub fn season(&self) -> Season {
         Season::from_month(self.month_of_year())
     }

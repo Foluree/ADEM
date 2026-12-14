@@ -46,7 +46,7 @@ impl DirtyTiles {
         }
     }
     /// Есть ли изменения любого канала. Пока читается только тестами.
-    #[allow(dead_code)]
+    #[cfg(test)]
     pub fn is_empty(&self) -> bool {
         self.terrain.is_empty() && self.decor.is_empty()
     }
@@ -62,7 +62,7 @@ impl DirtyTiles {
     /// в очереди. Нужно для разрежения пересборок на дальних LOD: рендер
     /// обрабатывает порцию за окно, а не весь накопленный список разом.
     /// Порядок не важен — тайлы группируются по блокам при перестройке.
-    #[allow(dead_code)] // удобная обёртка для тестов; рендер пишет в свой буфер
+    #[cfg(test)] // удобная обёртка для тестов; рендер пишет в свой буфер
     pub fn take_terrain_batch(&mut self, max: usize) -> Vec<TilePos> {
         let mut batch = Vec::new();
         self.take_terrain_batch_into(max, &mut batch);

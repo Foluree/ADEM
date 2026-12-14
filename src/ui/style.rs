@@ -48,3 +48,9 @@ pub const STAT_FOOD: Color = Color::srgba(0.45, 0.85, 0.36, 0.95);
 
 /// Скорость атаки в расширенном тултипе предмета.
 pub const STAT_ATTACK_SPEED: Color = Color::srgba(0.38, 0.84, 0.88, 0.95);
+
+/// Рейтинг брони в расширенном тултипе предмета.
+pub const STAT_ARMOR: Color = Color::srgba(0.68, 0.76, 0.92, 0.95);
+
+/// Подпись о возможности посадки предмета.
+pub const PLANTABLE: Color = Color::srgb_u8(0xAA, 0xFF, 0x00);

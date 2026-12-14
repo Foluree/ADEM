@@ -54,6 +54,10 @@ pub enum Command {
     PlayerGraze { pos: TilePos },
     /// Действие игрока: собрать плоды с яблони или вишнёвого куста (ПКМ).
     PlayerHarvestFruit { pos: TilePos },
+    /// Действие игрока: войти в шалаш по ПКМ (повторный клик — выйти).
+    /// Вход прижимает существо к центру тайла и скрывает спрайт; общая
+    /// операция с ИИ (`actions::enter_hut`).
+    PlayerUseHut { pos: TilePos },
     /// Действие игрока: положить предмет из руки на тайл.
     PlayerDropItem { pos: TilePos },
     /// Действие игрока: положить конкретный стек на землю (остатки сетки
@@ -257,6 +261,7 @@ impl CommandQueue {
                     // сверяет список живых существ с картой спрайтов.
                     world.entities.remove(id);
                     world.settlements.remove_member_everywhere(id);
+                    world.release_hut_claims(id);
                 }
                 Command::MoveEntity { id, pos } => {
                     // Перетаскивание в редакторе: спрайт существа читает
@@ -315,6 +320,12 @@ impl CommandQueue {
                         dirty.decor(pos);
                         vegetation::after_tile_changed(world, sched, tick, pos);
                     }
+                }
+                Command::PlayerUseHut { pos } => {
+                    let Some(actor) = actor else { continue };
+                    // Смена состояния существа: декор тайла не меняется,
+                    // рендер сам скроет/покажет спрайт по `is_inside_hut`.
+                    actions::use_hut(world, actor, pos, actions::HUT_STAY_TICKS);
                 }
                 Command::PlayerDropItem { pos } => {
                     let Some(actor) = actor else { continue };

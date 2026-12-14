@@ -151,7 +151,8 @@ impl CrafterKind {
             BuildingKind::Furnace => Some(Self::Furnace),
             BuildingKind::BlastFurnace => Some(Self::BlastFurnace),
             BuildingKind::SmithingTable => Some(Self::SmithingTable),
-            BuildingKind::Barrel | BuildingKind::Storage => None,
+            // Остальное не имеет функций крафта.
+            BuildingKind::Barrel | BuildingKind::Storage | BuildingKind::Hut => None,
         }
     }
 }
@@ -301,7 +302,6 @@ impl CraftBook {
     }
 
     /// Рецепты группы в порядке загрузки (отладка, тесты, будущий справочник).
-    #[allow(dead_code)] // потребитель — тесты и будущий справочник рецептов
     pub fn recipes_for(
         &self,
         crafter: CrafterKind,
@@ -443,7 +443,7 @@ impl CraftRecipe {
     }
 
     /// Бесформенный ли рецепт.
-    #[allow(dead_code)] // потребитель — тесты
+    #[cfg(test)] // потребитель — тесты
     pub fn is_shapeless(&self) -> bool {
         matches!(self.body, RecipeBody::Shapeless(_))
     }

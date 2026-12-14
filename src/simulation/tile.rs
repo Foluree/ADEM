@@ -134,37 +134,3 @@ impl ResourceKind {
         }
     }
 }
-
-/// Тайл: вид + ресурс (вид + количество).
-/// Плоский view для UI и тестов; горячие пути симуляции работают со слоями 
-/// чанка напрямую, поэтому в сборке без тестов view временно без читателей.
-#[allow(dead_code)]
-#[derive(Clone, Copy, Debug)]
-pub struct Tile {
-    pub kind: TileType,
-    pub resource: ResourceKind,
-    pub amount: u16,
-}
-
-#[allow(dead_code)]
-impl Tile {
-    pub const EMPTY: Self = Self {
-        kind: TileType::Empty,
-        resource: ResourceKind::None,
-        amount: 0,
-    };
-
-    /// Пустой тайл заданного вида.
-    pub fn new(kind: TileType) -> Self {
-        Self {
-            kind,
-            resource: ResourceKind::None,
-            amount: 0,
-        }
-    }
-
-    /// Тайл вида `kind` с ресурсом.
-    pub fn with_resource(kind: TileType, resource: ResourceKind, amount: u16) -> Self {
-        Self { kind, resource, amount }
-    }
-}

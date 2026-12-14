@@ -925,6 +925,11 @@ pub(crate) fn update_entity_sprites(
 
     let cull = GroundCull::new(camera_transform, ortho, viewport_size, sprite_margin_px);
     for entity in world.entities.iter() {
+        // Человек в шалаше визуально «ушёл внутрь»: Bevy-сущность 
+        // спрайта не создаётся (и удаляется, если была).
+        if entity.is_inside_hut(world) {
+            continue;
+        }
         let pos = interpolate_pos(entity.prev_pos, entity.pos, &acc);
         let ground = Vec2::new(pos.x, pos.y) * WORLD_TILE_SIZE;
         if !cull.contains(ground) {
@@ -1140,7 +1145,9 @@ pub(crate) fn update_selection_outlines(
             .hovered
             .filter(|&id| world.entities.get(id).is_some());
         let selected = selection.selected.filter(|&id| {
-            world.entities.get(id).is_some() && Some(id) != hovered
+            world.entities.get(id).is_some_and(|entity| {
+                Some(id) != hovered && !entity.is_inside_hut(world)
+            })
         });
         [hovered, selected]
     } else {

@@ -16,6 +16,7 @@ use crate::simulation::actions;
 use crate::simulation::commands::Command;
 use crate::simulation::crops::CropKind;
 use crate::simulation::items::ItemKind;
+use crate::simulation::objects::{BuildingKind, ObjectKind};
 use crate::simulation::{EntityKind, TILE_SIZE, TilePos, TileType, ToolClass};
 use crate::ui::UiFont;
 use crate::ui::pause_menu::BindingCapture;
@@ -519,16 +520,23 @@ pub(crate) fn player_pickup_input(
     // Удочка: ПКМ — заброс, подсечка или сматывание. Клик не ест и не
     // подбирает, поэтому ветка перехватывает ПКМ раньше еды и станций.
     if held.is_some_and(|kind| kind.tool_class() == Some(ToolClass::FishingRod)) {
-        if mouse.just_pressed(MouseButton::Right) {
-            // Подсечка и сматывание не зависят от цели: без тайла под
-            // курсором отправляем заглушку вне мира — заброс её отклонит,
-            // а активную рыбалку она не тронет.
-            let target = cursor_world_tile(window, &cameras, state.world.as_ref())
-                .unwrap_or(TilePos { x: -1, y: -1 });
-            queue.0.push(Command::PlayerUseRod { target });
+        let target = cursor_world_tile(window, &cameras, state.world.as_ref());
+        let over_hut = match (state.controlled, target, state.world.as_ref()) {
+            (Some(actor), Some(tile), Some(world)) => {
+                world
+                    .object_at(tile)
+                    .is_some_and(|obj| obj.kind == ObjectKind::Building(BuildingKind::Hut))
+                    && actions::reachable(world, actor, tile)
+            }
+            _ => false,
+        };
+        if !over_hut {
+            if mouse.just_pressed(MouseButton::Right) && let Some(target) = target {
+                queue.0.push(Command::PlayerUseRod { target });
+            }
+            *hold = HarvestHold::default();
+            return;
         }
-        *hold = HarvestHold::default();
-        return;
     }
     let sow_ready = match (held, state.world.as_ref()) {
         (Some(item), Some(world)) => {
@@ -565,6 +573,7 @@ pub(crate) fn player_pickup_input(
             &mut commands,
             &font,
             &station_roots,
+            true,
         );
         hold.cooldown = INTERACT_REPEAT_SECS;
         return;
@@ -580,9 +589,9 @@ pub(crate) fn player_pickup_input(
             &mut commands,
             &font,
             &station_roots,
+            false,
         );
-        hold.cooldown =
-            INTERACT_REPEAT_SECS - (-hold.cooldown).rem_euclid(INTERACT_REPEAT_SECS);
+        hold.cooldown = INTERACT_REPEAT_SECS - (-hold.cooldown).rem_euclid(INTERACT_REPEAT_SECS);
     }
 }
 
@@ -598,6 +607,7 @@ fn rmb_action(
     commands: &mut Commands,
     font: &UiFont,
     station_roots: &Query<Entity, With<crate::ui::stations::StationRoot>>,
+    allow_hut: bool,
 ) {
     let Some(actor) = state.controlled else {
         return;
@@ -622,6 +632,18 @@ fn rmb_action(
         .filter(|_| actions::reachable(world, actor, tile))
     {
         crate::ui::stations::toggle_station(commands, station, station_roots, font, tile, kind);
+        return;
+    }
+    // Шалаш — вход/выход по нажатию (не по зажатию). Повторный клик по
+    // тому же шалашу выводит наружу; движение тоже снимает `Lying`.
+    if state.controlled_mind().is_some()
+        && world
+            .object_at(tile)
+            .is_some_and(|obj| obj.kind == ObjectKind::Building(BuildingKind::Hut))
+    {
+        if allow_hut && actions::reachable(world, actor, tile) {
+            queue.0.push(Command::PlayerUseHut { pos: tile });
+        }
         return;
     }
     // Сажаемый предмет в руке и пашня без объекта — посев.

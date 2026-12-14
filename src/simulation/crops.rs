@@ -75,9 +75,7 @@ impl CropKind {
         match self {
             CropKind::Wheat => ItemKind::WheatSeeds,
             CropKind::Beetroot => ItemKind::BeetrootSeeds,
-            CropKind::Carrot => ItemKind::Carrot,
-            CropKind::Potato => ItemKind::Potato,
-            CropKind::Cherry => ItemKind::Cherry,
+            CropKind::Carrot | CropKind::Potato | CropKind::Cherry => self.product_item(),
         }
     }
     /// Культура по сажаемому предмету (`CropKind::seed_item`).
@@ -85,7 +83,6 @@ impl CropKind {
         Self::ALL.into_iter().find(|crop| crop.seed_item() == kind)
     }
     /// Основной предмет урожая.
-    #[allow(dead_code)] // читается UI станции (тултип «урожай») в будущем
     pub fn product_item(self) -> ItemKind {
         match self {
             CropKind::Wheat => ItemKind::Wheat,

@@ -162,7 +162,7 @@ impl Scheduler {
 
     /// Отменяет задачу по id, если она ещё не исполнена.
     /// Потребители отмены — потребности и рост объектов; API покрыт тестами.
-    #[allow(dead_code)]
+    #[cfg(test)]
     pub fn cancel(&mut self, id: TaskId) {
         self.cancelled.insert(id);
     }

@@ -405,7 +405,3 @@ pub(crate) fn raise_land_above_water(
     }
     true
 }
-
-/// Уровень моря для внешних потребителей (чтобы не тянуть heightmap).
-#[allow(dead_code)]
-pub(crate) const COAST_SEA_LEVEL: u16 = SEA_LEVEL as u16;

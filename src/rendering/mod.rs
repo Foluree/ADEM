@@ -50,9 +50,11 @@ pub(crate) use sprites::{
 };
 pub(crate) use terrain::{
     BlockPos, LodTransition, MAX_LOD, RenderMetrics, TARGET_CELL_PX,
-    TerrainRender, block_tiles_for_lod, build_block_mesh, decor_visible_at, dominant_atlas_index,
+    TerrainRender, block_tiles_for_lod, decor_visible_at, dominant_atlas_index,
     ensure_ground_material, lod_for_scale, lod_transition_for, render_world, tile_atlas_index,
 };
+#[cfg(test)]
+pub(crate) use terrain::build_block_mesh;
 pub(crate) use textures::{AtlasTexture, GameTextures, TextureAtlases};
 
 pub struct RenderingPlugin;
