@@ -152,7 +152,7 @@ impl CrafterKind {
             BuildingKind::Furnace => Some(Self::Furnace),
             BuildingKind::BlastFurnace => Some(Self::BlastFurnace),
             BuildingKind::SmithingTable => Some(Self::SmithingTable),
-            BuildingKind::Barrel | BuildingKind::Storage => None,
+            BuildingKind::Barrel | BuildingKind::Storage | BuildingKind::Hut => None,
         }
     }
 }

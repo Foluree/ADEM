@@ -260,6 +260,7 @@ impl World {
             if died {
                 drop_entity_loot(self, entity_id, tick);
                 self.entities.remove(entity_id);
+                self.release_hut_claims(entity_id);
             }
             // Дальше снаряд не летит: стрела исчезает, копьё втыкается.
             if kind == ProjectileKind::ThrownSpear {
@@ -484,6 +485,7 @@ fn apply_damage(
     if died {
         drop_entity_loot(world, entity_id, tick);
         world.entities.remove(entity_id);
+        world.release_hut_claims(entity_id);
     }
 }
 
@@ -560,6 +562,7 @@ pub(crate) fn kill_entity(world: &mut World, entity_id: u64, tick: u64) {
     drop_entity_loot(world, entity_id, tick);
     world.entities.remove(entity_id);
     world.settlements.remove_member_everywhere(entity_id);
+    world.release_hut_claims(entity_id);
 }
 
 /// Автоподбор воткнутых копьёв: всё, что ближе `SPEAR_PICKUP_RADIUS_TILES`

@@ -173,8 +173,9 @@ pub fn capacity(kind: ObjectKind) -> Option<usize> {
         BuildingKind::BlastFurnace => Some(7),
         BuildingKind::Barrel => Some(BARREL_SLOTS),
         BuildingKind::Storage => Some(STORAGE_SLOTS),
-        // Мастерская и кузнечный стол контейнера не имеют: их сетка временная и живёт в UI.
-        BuildingKind::Workshop | BuildingKind::SmithingTable => None,
+        // Мастерская и кузнечный стол контейнера не имеют: их сетка временная
+        // и живёт в UI. Шалаш — жильё, слотов хранения у него нет.
+        BuildingKind::Workshop | BuildingKind::SmithingTable | BuildingKind::Hut => None,
     }
 }
 

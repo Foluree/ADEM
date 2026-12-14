@@ -6,7 +6,7 @@
 //! - **Объекты** (`ObjectKind`) — всё, что выросло/возникло само: деревья,
 //!   кусты, валуны, яблони. Генерируются проходом генерации.
 //! - **Постройки** (`BuildingKind`) — рукотворные сооружения: костёр,
-//!   верстак, печи, бочка, склад, кузнечный стол. Не генерируются,
+//!   верстак, печи, бочка, склад, кузнечный стол, шалаш. Не генерируются,
 //!   строятся игроком (меню строительства) или редактором.
 //!
 //! `WorldObject` хранит вид как `ObjectKind`: вариант `Building` несёт
@@ -52,6 +52,8 @@ pub enum BuildingKind {
     Storage,
     /// Рабочая станция: кузнечный стол (сетка 3×3 + 4 слота инструментов).
     SmithingTable,
+    /// Шалаш: ночлег на 2 человека (не станция, без контейнера).
+    Hut,
 }
 
 impl ObjectKind {
@@ -112,7 +114,7 @@ impl ObjectKind {
             2 => Some(Self::Rock),
             3 => Some(Self::AppleTree),
             4 => Some(Self::CherryBush),
-            5..=11 => BuildingKind::from_discriminant(value - 5).map(Self::Building),
+            5..=12 => BuildingKind::from_discriminant(value - 5).map(Self::Building),
             _ => None,
         }
     }
@@ -120,7 +122,7 @@ impl ObjectKind {
 
 impl BuildingKind {
     /// Все постройки в стабильном порядке (меню строительства, редактор).
-    pub const ALL: [BuildingKind; 7] = [
+    pub const ALL: [BuildingKind; 8] = [
         BuildingKind::Campfire,
         BuildingKind::Workshop,
         BuildingKind::Furnace,
@@ -128,11 +130,12 @@ impl BuildingKind {
         BuildingKind::BlastFurnace,
         BuildingKind::Storage,
         BuildingKind::SmithingTable,
+        BuildingKind::Hut,
     ];
 
     /// Рабочая станция ли постройка: открывается по ПКМ, имеет контейнер
-    /// (или сетку крафта). Сейчас станции все постройки; match без
-    /// wildcard заставит решить это для каждой новой постройки.
+    /// (или сетку крафта). Шалаш — жильё, а не станция. Match без wildcard
+    /// заставит решить это для каждой новой постройки.
     pub fn is_station(self) -> bool {
         match self {
             BuildingKind::Campfire
@@ -142,6 +145,7 @@ impl BuildingKind {
             | BuildingKind::BlastFurnace
             | BuildingKind::Storage
             | BuildingKind::SmithingTable => true,
+            BuildingKind::Hut => false,
         }
     }
 
@@ -155,6 +159,7 @@ impl BuildingKind {
             4 => Some(Self::BlastFurnace),
             5 => Some(Self::Storage),
             6 => Some(Self::SmithingTable),
+            7 => Some(Self::Hut),
             _ => None,
         }
     }
@@ -275,17 +280,18 @@ impl WorldObject {
     }
 }
 
-/// Стоимость строительства постройки: предмет и количество. `None` — цена
-/// не задана (постройка ставится редактором и в меню строительства не
-/// показывается). Цены построек собраны здесь, чтобы симуляция (команда
-/// строительства) и UI (голограмма, меню) читали одни и те же данные.
-pub fn build_cost(kind: BuildingKind) -> Option<(ItemKind, u32)> {
+
+const CAMPFIRE_COST: &[(ItemKind, u32)] = &[(ItemKind::Stick, 16)];
+
+const STORAGE_COST: &[(ItemKind, u32)] = &[(ItemKind::Stick, 32)];
+
+const HUT_COST: &[(ItemKind, u32)] = &[(ItemKind::Stick, 12), (ItemKind::GrassBunch, 12)];
+
+pub fn build_cost(kind: BuildingKind) -> Option<&'static [(ItemKind, u32)]> {
     match kind {
-        BuildingKind::Campfire => Some((ItemKind::Stick, 16)),
-        // Склад доступен ИИ-строителю и игроку: 32 палки.
-        BuildingKind::Storage => Some((ItemKind::Stick, 32)),
-        // Крафтов рабочих станций пока нет: строятся редактором, в меню
-        // строительства не показываются (цена не задана).
+        BuildingKind::Campfire => Some(CAMPFIRE_COST),
+        BuildingKind::Storage => Some(STORAGE_COST),
+        BuildingKind::Hut => Some(HUT_COST),
         _ => None,
     }
 }

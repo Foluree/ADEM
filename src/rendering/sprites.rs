@@ -845,6 +845,12 @@ pub(crate) fn update_entity_sprites(
     visible.clear();
     let cull = GroundCull::new(camera_transform, ortho, viewport_size, sprite_margin_px);
     for entity in world.entities.iter() {
+        // Человек в шалаше визуально «ушёл внутрь»: Bevy-сущность спрайта
+        // не создаётся (и удаляется, если была), поэтому скрытый житель не
+        // тратит ни трансформ, ни материал, ни отрисовку.
+        if entity.is_inside_hut(world) {
+            continue;
+        }
         let pos = interpolate_pos(entity.prev_pos, entity.pos, &acc);
         let ground = Vec2::new(pos.x, pos.y) * WORLD_TILE_SIZE;
         if !cull.contains(ground) {
@@ -1034,7 +1040,10 @@ pub(crate) fn update_selection_outlines(
     let mut want: Vec<u64> = Vec::new();
     if state.mode == GameMode::Observer {
         for id in [selection.hovered, selection.selected].into_iter().flatten() {
-            if world.entities.get(id).is_some() && !want.contains(&id) {
+            if let Some(entity) = world.entities.get(id)
+                && !entity.is_inside_hut(world)
+                && !want.contains(&id)
+            {
                 want.push(id);
             }
         }

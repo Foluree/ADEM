@@ -37,6 +37,8 @@ const NIGHT_END_HOUR: u32 = 6;
 /// искать»: найдя костёр, человек запоминает его в `known_campfire` и
 /// больше не сканирует (пока костёр на месте).
 const CAMPFIRE_SEARCH_TILES: f32 = 12.0;
+
+const HUT_SEARCH_TILES: f32 = 16.0;
 /// Радиус поиска еды, тайлов (найденное запоминается в `known_food`).
 const FOOD_SEARCH_TILES: f32 = 10.0;
 
@@ -51,6 +53,8 @@ const STOCKPILE_THRESHOLD: f32 = 85.0;
 
 /// Дистанция «дошёл до костра», тайлов (встать в кольце вокруг огня).
 const CAMPFIRE_ARRIVE_TILES: f32 = 1.4;
+
+const HUT_ARRIVE_TILES: f32 = 0.75;
 /// Дистанция атаки на охоте, тайлов (руки/нож достают).
 const HUNT_ATTACK_TILES: f32 = 1.3;
 
@@ -439,24 +443,28 @@ impl World {
             // цели. Костёр ищется ходьбой и малым сканом: найдя — человек
             // помнит его; если запомненный исчез — забывает.
             if night {
-                let have_fire_goal = self
+                let have_shelter_goal = self
                     .entities
                     .get(id)
                     .and_then(|e| e.mind.as_ref())
                     .and_then(|m| m.goal)
-                    .is_some_and(|g| matches!(g, HumanGoal::Campfire(_)));
-                if !have_fire_goal && let Some(fire) = self.known_campfire(id) {
-                    self.set_goal(id, Some(HumanGoal::Campfire(fire)));
+                    .is_some_and(|g| matches!(g, HumanGoal::Hut(_) | HumanGoal::Campfire(_)));
+                if !have_shelter_goal {
+                    if let Some(hut) = self.known_hut(id) {
+                        self.set_goal(id, Some(HumanGoal::Hut(hut)));
+                    } else if let Some(fire) = self.known_campfire(id) {
+                        self.set_goal(id, Some(HumanGoal::Campfire(fire)));
+                    }
                 }
             } else {
                 // Утром цель «костёр» гаснет — человек возвращается к делам.
-                let was_fire = self
+                let was_shelter = self
                     .entities
                     .get(id)
                     .and_then(|e| e.mind.as_ref())
                     .and_then(|m| m.goal)
-                    .is_some_and(|g| matches!(g, HumanGoal::Campfire(_)));
-                if was_fire {
+                    .is_some_and(|g| matches!(g, HumanGoal::Hut(_) | HumanGoal::Campfire(_)));
+                if was_shelter {
                     self.set_goal(id, None);
                 }
             }
@@ -471,13 +479,13 @@ impl World {
                 self.pick_day_activity(id, tick);
             }
             // Голод: цель-еда, если уже не идём к костру.
-            let going_to_fire = self
+            let going_to_shelter = self
                 .entities
                 .get(id)
                 .and_then(|e| e.mind.as_ref())
                 .and_then(|m| m.goal)
-                .is_some_and(|g| matches!(g, HumanGoal::Campfire(_)));
-            if !going_to_fire && !night {
+                .is_some_and(|g| matches!(g, HumanGoal::Hut(_) | HumanGoal::Campfire(_)));
+            if !going_to_shelter && !night {
                 let hungry = self
                     .entities
                     .get(id)
@@ -507,6 +515,7 @@ impl World {
             return;
         };
         match goal {
+            HumanGoal::Hut(hut) => self.tick_hut_goal(id, hut, tick),
             HumanGoal::Campfire(fire) => self.tick_campfire_goal(id, fire, tick),
             HumanGoal::Food(tile) => self.tick_food_goal(id, tile),
             HumanGoal::Hunt(victim) => self.tick_hunt_goal(id, victim, tick),
@@ -1511,6 +1520,46 @@ impl World {
         }
     }
 
+    fn tick_hut_goal(&mut self, id: u64, hut: super::world::TilePos, tick: u64) {
+        let hut_exists = self
+            .object_at(hut)
+            .is_some_and(|o| o.kind == ObjectKind::Building(BuildingKind::Hut));
+        if !hut_exists {
+            self.set_goal(id, None);
+            if let Some(m) = self.entities.get_mut(id).and_then(|e| e.mind.as_mut())
+                && m.known_hut == Some(hut)
+            {
+                m.known_hut = None;
+            }
+            return;
+        }
+        if !self.hut_is_resident(hut, id) && !self.claim_hut(hut, id) {
+            self.set_goal(id, None);
+            if let Some(m) = self.entities.get_mut(id).and_then(|e| e.mind.as_mut())
+                && m.known_hut == Some(hut)
+            {
+                m.known_hut = None;
+            }
+            return;
+        }
+        let center = WorldPos::of_tile_center(hut);
+        let Some(entity) = self.entities.get(id) else {
+            return;
+        };
+        if entity.pos.dist(center) <= HUT_ARRIVE_TILES {
+            if entity.state != EntityState::Lying {
+                // Общая с контроллером операция входа: прижимает к центру
+                // тайла и скрывает спрайт; спит до утра.
+                super::actions::enter_hut(self, id, hut, ticks_until_morning(tick).max(1));
+            }
+            return;
+        }
+        if entity.state != EntityState::Walking {
+            let ticks_left = ticks_until_morning(tick);
+            self.walk_to(id, center, ticks_left.max(TICKS_PER_SEC as u64));
+        }
+    }
+
     /// Цель «еда»: дойти до тайла и собрать (яблоня или зрелая культура).
     fn tick_food_goal(&mut self, id: u64, tile: super::world::TilePos) {
         let center = WorldPos::of_tile_center(tile);
@@ -1634,6 +1683,47 @@ impl World {
                 return;
             }
         }
+    }
+
+    fn known_hut(&mut self, id: u64) -> Option<super::world::TilePos> {
+        let remembered = self
+            .entities
+            .get(id)
+            .and_then(|e| e.mind.as_ref())
+            .and_then(|m| m.known_hut);
+        if let Some(hut) = remembered {
+            let valid = self
+                .object_at(hut)
+                .is_some_and(|o| o.kind == ObjectKind::Building(BuildingKind::Hut));
+            let usable = valid
+                && (self.hut_is_resident(hut, id)
+                    || (self.hut_has_space(hut) && self.claim_hut(hut, id)));
+            if usable {
+                return Some(hut);
+            }
+            if let Some(m) = self.entities.get_mut(id).and_then(|e| e.mind.as_mut()) {
+                m.known_hut = None;
+            }
+        }
+        let origin = self.entities.get(id)?.pos;
+        let center = super::world::TilePos {
+            x: origin.x.floor() as i32,
+            y: origin.y.floor() as i32,
+        };
+        let found = self.nearest_object(
+            center,
+            HUT_SEARCH_TILES as i32,
+            ObjectKind::Building(BuildingKind::Hut),
+            |pos| self.hut_has_space(pos) || self.hut_is_resident(pos, id),
+        );
+        let hut = found?;
+        if !self.claim_hut(hut, id) {
+            return None;
+        }
+        if let Some(m) = self.entities.get_mut(id).and_then(|e| e.mind.as_mut()) {
+            m.known_hut = Some(hut);
+        }
+        Some(hut)
     }
 
     /// Переводит существо в ходьбу к точке с заданным лимитом тиков.

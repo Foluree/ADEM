@@ -247,7 +247,11 @@ fn spawn_entry(
 ) {
     let name = building_name(kind);
     let price = match build_cost(kind) {
-        Some((item, count)) => format!("{} × {}", count, names.name(item)),
+        Some(cost) => cost
+            .iter()
+            .map(|&(item, count)| format!("{} × {}", count, names.name(item)))
+            .collect::<Vec<_>>()
+            .join(", "),
         None => String::new(),
     };
     panel
@@ -306,6 +310,7 @@ pub(crate) fn building_name(kind: BuildingKind) -> &'static str {
         BuildingKind::BlastFurnace => "Плавильная печь",
         BuildingKind::Storage => "Склад",
         BuildingKind::SmithingTable => "Кузнечный стол",
+        BuildingKind::Hut => "Шалаш",
     }
 }
 

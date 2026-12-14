@@ -10,7 +10,7 @@ use crate::simulation::objects::WorldObject;
 use crate::simulation::scheduler::{Scheduler, TaskKind};
 use crate::simulation::settlement::Settlements;
 use crate::simulation::time::GameClock;
-use crate::simulation::world::World;
+use crate::simulation::world::{HutClaim, TilePos, World};
 use super::{MAGIC, SAVE_FORMAT_VERSION};
 
 /// Записывает состояние симуляции в байты.
@@ -63,6 +63,8 @@ pub fn save_game(
 
     // Поселения: центр, склад, жители и общие знания.
     write_settlements(&mut w, &world.settlements);
+
+    write_hut_claims(&mut w, &world.hut_claims);
 
     // Снаряды и воткнутые копья (порядок в Vec стабилен — детерминизм).
     write_u64(&mut w, world.next_projectile_id);
@@ -232,6 +234,22 @@ fn write_settlements(w: &mut Vec<u8>, settlements: &Settlements) {
         for &member in &settlement.members {
             write_u64(w, member);
         }
+    }
+}
+
+fn write_hut_claims(w: &mut Vec<u8>, claims: &std::collections::HashMap<TilePos, HutClaim>) {
+    debug_assert!(claims.len() <= u32::MAX as usize);
+    write_u32(w, claims.len() as u32);
+    let mut tiles: Vec<TilePos> = claims.keys().copied().collect();
+    tiles.sort_unstable_by_key(|pos| (pos.y, pos.x));
+    for pos in tiles {
+        let claim = claims
+            .get(&pos)
+            .expect("тайл взят из этой же карты заявок");
+        write_u32(w, pos.x as u32);
+        write_u32(w, pos.y as u32);
+        write_u64(w, claim.residents[0]);
+        write_u64(w, claim.residents[1]);
     }
 }
 

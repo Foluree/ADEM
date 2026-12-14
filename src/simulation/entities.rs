@@ -15,7 +15,7 @@ use super::chunk::Chunk;
 use super::hunger::{Activity, Hunger};
 use super::items::{Inventory, ItemKind};
 use super::knowledge::KnowledgeSet;
-use super::objects::BuildingKind;
+use super::objects::{BuildingKind, ObjectKind};
 use super::movement;
 use super::rng::{SplitMix64, mix_seed};
 use super::spatial::SpatialGrid;
@@ -312,6 +312,9 @@ pub struct HumanMind {
     /// Запомненный костёр племени (ИИ ходит и ищет, найдя — помнит).
     /// Transient: в сейв не пишется.
     pub known_campfire: Option<TilePos>,
+    /// Запомненный шалаш, в котором человек живёт (заявка хранится в мире
+    /// и переживает загрузку; сама память — transient).
+    pub known_hut: Option<TilePos>,
     /// Запомненный тайл с едой (яблоня с плодами, зрелая культура).
     /// Transient: в сейв не пишется.
     pub known_food: Option<TilePos>,
@@ -343,6 +346,8 @@ pub struct HumanMind {
 /// Transient: в сейв не пишется, после загрузки человек выберет цель заново.
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum HumanGoal {
+    /// Ночь: лечь в своём шалаше (или занять свободный) до утра.
+    Hut(TilePos),
     /// Ночь: дойти до костра племени и стоять рядом до утра.
     Campfire(TilePos),
     /// Дойти до тайла с едой (яблоня с плодами или зрелая культура)
@@ -374,6 +379,7 @@ impl HumanMind {
             attack_ready_tick: 0,
             goal: None,
             known_campfire: None,
+            known_hut: None,
             known_food: None,
             next_think_tick: 0,
             knowledge: KnowledgeSet::new(),
@@ -577,6 +583,25 @@ impl SimEntity {
             }
             EntityKind::Human => 0,
         }
+    }
+
+    /// «Внутри шалаша»: разумное существо лежит на тайле с шалашом.
+    /// Отдельного состояния/поля нет — вход ставит `Lying` и прижимает
+    /// позицию к центру тайла (см. `actions::enter_hut`), поэтому условие
+    /// дёшево и переживает сохранение/загрузку без новых полей формата.
+    /// Рендер такие существа не рисует: человек «ушёл внутрь».
+    pub fn is_inside_hut(&self, world: &World) -> bool {
+        if !self.kind.is_sentient() || self.state != EntityState::Lying {
+            return false;
+        }
+        let tile = self.pos.tile();
+        let side = world.size.tiles() as i32;
+        if tile.x < 0 || tile.y < 0 || tile.x >= side || tile.y >= side {
+            return false;
+        }
+        world
+            .object_at(tile)
+            .is_some_and(|obj| obj.kind == ObjectKind::Building(BuildingKind::Hut))
     }
 }
 
@@ -896,6 +921,9 @@ impl World {
         // Автономное поведение людей — после FSM: ИИ выставляет цели,
         // движение исполняется общим кодом на следующем тике.
         self.tick_human_ai(player_controlled, tick);
+        // Жители, переставшие лежать в шалаше (выход движением, утренняя
+        // цель), освобождают место: иначе слот шалаша занят навсегда.
+        self.prune_hut_claims();
     }
 
     /// Поведение животных после общего FSM.

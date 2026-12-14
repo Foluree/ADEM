@@ -1,5 +1,5 @@
 //! Ввод режима игрока (захваченного существа): захват по F1, движение,
-//! ЛКМ (добыча/бой/ломание построек/лук/копьё), ПКМ (станции, посев,
+//! ЛКМ (добыча/бой/ломание построек/лук/копьё), ПКМ (станции, шалаш, посев,
 //! подбор, сбор плодов, еда), выброс и бросок предметов.
 
 use bevy::camera::Camera2d;
@@ -16,6 +16,7 @@ use crate::simulation::actions;
 use crate::simulation::commands::Command;
 use crate::simulation::crops::CropKind;
 use crate::simulation::items::ItemKind;
+use crate::simulation::objects::{BuildingKind, ObjectKind};
 use crate::simulation::{EntityKind, TILE_SIZE, TilePos, TileType};
 use crate::ui::UiFont;
 use crate::ui::pause_menu::BindingCapture;
@@ -522,12 +523,26 @@ pub(crate) fn player_pickup_input(
         _ => false,
     };
     if !sow_ready && held.is_some_and(|kind| kind.food_value() > 0.0) {
-        if mouse.just_pressed(MouseButton::Right) {
-            queue.0.push(Command::PlayerEat);
+        let over_hut = match (state.controlled, state.world.as_ref()) {
+            (Some(actor), Some(world)) => {
+                cursor_world_tile(window, &cameras, Some(world)).is_some_and(|tile| {
+                    world
+                        .object_at(tile)
+                        .is_some_and(|obj| obj.kind == ObjectKind::Building(BuildingKind::Hut))
+                        && actions::reachable(world, actor, tile)
+                })
+            }
+        _ => false,
+        };
+        if !over_hut {
+            if mouse.just_pressed(MouseButton::Right) {
+                queue.0.push(Command::PlayerEat);
+            }
+            *hold = HarvestHold::default();
+            return;
         }
-        *hold = HarvestHold::default();
-        return;
     }
+
 
     // Зажатие ПКМ — как ЛКМ-добыча: действие по нажатию и повтором.
     if !mouse.pressed(MouseButton::Right) {
@@ -544,6 +559,7 @@ pub(crate) fn player_pickup_input(
             &mut commands,
             &font,
             &station_roots,
+            true,
         );
         hold.cooldown = INTERACT_REPEAT_SECS;
         return;
@@ -559,15 +575,18 @@ pub(crate) fn player_pickup_input(
             &mut commands,
             &font,
             &station_roots,
+            false,
         );
         hold.cooldown =
             INTERACT_REPEAT_SECS - (-hold.cooldown).rem_euclid(INTERACT_REPEAT_SECS);
     }
 }
 
-/// Одно действие ПКМ в режиме игрока: открыть GUI станции, посеять
-/// культуру в пашню, подобрать стопку предметов с тайла или собрать
-/// плоды с яблони. Тайл читается заново на каждый повтор.
+/// Одно действие ПКМ в режиме игрока: открыть GUI станции, войти в шалаш,
+/// посеять культуру в пашню, подобрать стопку предметов с тайла или собрать
+/// плоды с яблони. Тайл читается заново на каждый повтор. `allow_hut` —
+/// действие по нажатию, а не по зажатию: удержание ПКМ на шалаше не должно
+/// каждые полсекунды выдёргивать человека обратно внутрь.
 fn rmb_action(
     queue: &mut CommandQueueRes,
     state: &GameState,
@@ -577,6 +596,7 @@ fn rmb_action(
     commands: &mut Commands,
     font: &UiFont,
     station_roots: &Query<Entity, With<crate::ui::stations::StationRoot>>,
+    allow_hut: bool,
 ) {
     let Some(actor) = state.controlled else {
         return;
@@ -601,6 +621,18 @@ fn rmb_action(
         .filter(|_| actions::reachable(world, actor, tile))
     {
         crate::ui::stations::toggle_station(commands, station, station_roots, font, tile, kind);
+        return;
+    }
+    // Шалаш — вход/выход по нажатию (не по зажатию). Повторный клик по
+    // тому же шалашу выводит наружу; движение тоже снимает `Lying`.
+    if state.controlled_mind().is_some()
+        && world
+            .object_at(tile)
+            .is_some_and(|obj| obj.kind == ObjectKind::Building(BuildingKind::Hut))
+    {
+        if allow_hut && actions::reachable(world, actor, tile) {
+            queue.0.push(Command::PlayerUseHut { pos: tile });
+        }
         return;
     }
     // Сажаемый предмет в руке и пашня без объекта — посев.

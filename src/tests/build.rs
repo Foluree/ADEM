@@ -109,6 +109,42 @@ fn build_storage_costs_32_sticks() {
     assert_eq!(count_of(&world, actor, ItemKind::Stick), 8);
 }
 
+/// Шалаш стоит 12 палок + 12 пучков травы: списываются оба вида.
+#[test]
+fn build_hut_costs_sticks_and_grass() {
+    let (mut world, actor, pos) = setup();
+    mind_mut(&mut world, actor).inventory.add(ItemKind::Stick, 20);
+    mind_mut(&mut world, actor)
+        .inventory
+        .add(ItemKind::GrassBunch, 15);
+
+    let mut queue = CommandQueue::default();
+    queue.push(Command::PlayerBuild { pos, kind: BuildingKind::Hut });
+    apply(&mut queue, &mut world, actor);
+
+    assert_eq!(world.object_at(pos), Some(&WorldObject::building(BuildingKind::Hut)));
+    assert_eq!(count_of(&world, actor, ItemKind::Stick), 8);
+    assert_eq!(count_of(&world, actor, ItemKind::GrassBunch), 3);
+}
+
+/// Нехватка травы не даёт построить шалаш и не тратит палки.
+#[test]
+fn build_hut_requires_both_ingredients() {
+    let (mut world, actor, pos) = setup();
+    mind_mut(&mut world, actor).inventory.add(ItemKind::Stick, 20);
+    mind_mut(&mut world, actor)
+        .inventory
+        .add(ItemKind::GrassBunch, 11);
+
+    let mut queue = CommandQueue::default();
+    queue.push(Command::PlayerBuild { pos, kind: BuildingKind::Hut });
+    apply(&mut queue, &mut world, actor);
+
+    assert_eq!(world.object_at(pos), None);
+    assert_eq!(count_of(&world, actor, ItemKind::Stick), 20);
+    assert_eq!(count_of(&world, actor, ItemKind::GrassBunch), 11);
+}
+
 /// Без нужного количества предметов постройка не появляется и плата не тратится.
 #[test]
 fn build_requires_enough_items() {
@@ -121,6 +157,131 @@ fn build_requires_enough_items() {
 
     assert_eq!(world.object_at(pos), None);
     assert_eq!(count_of(&world, actor, ItemKind::Stick), 10);
+}
+
+/// Шалаш вмещает двух жителей: третий не заселяется, а снос освобождает
+/// заявку целиком.
+#[test]
+fn hut_claims_two_residents_and_frees_on_break() {
+    let (mut world, actor, pos) = setup();
+    world.set_object(pos, Some(WorldObject::building(BuildingKind::Hut)));
+    let second = world
+        .entities
+        .spawn(EntityKind::Human, WorldPos::of_tile_center(pos));
+    let third = world
+        .entities
+        .spawn(EntityKind::Human, WorldPos::of_tile_center(pos));
+
+    assert!(world.claim_hut(pos, actor));
+    assert!(world.claim_hut(pos, second));
+    assert!(!world.claim_hut(pos, third), "третьему места нет");
+    assert_eq!(
+        world.hut_claim(pos).map(|claim| claim.residents),
+        Some([actor, second])
+    );
+
+    world.set_object(pos, None);
+    assert!(world.hut_claim(pos).is_none(), "снесли шалаш — заявки нет");
+}
+
+/// Смерть жителя освобождает его место в шалаше.
+#[test]
+fn hut_claim_released_on_death() {
+    let (mut world, actor, pos) = setup();
+    world.set_object(pos, Some(WorldObject::building(BuildingKind::Hut)));
+    assert!(world.claim_hut(pos, actor));
+
+    crate::simulation::combat::kill_entity(&mut world, actor, 0);
+
+    assert!(world.hut_claim(pos).is_none(), "место умершего свободно");
+}
+
+/// ПКМ по шалашу: человек входит (прижимается к центру, ложится и
+/// скрывается рендером), повторный клик выводит наружу и освобождает место.
+#[test]
+fn player_enters_and_exits_hut() {
+    let (mut world, actor, pos) = setup();
+    world.set_object(pos, Some(WorldObject::building(BuildingKind::Hut)));
+
+    let mut queue = CommandQueue::default();
+    queue.push(Command::PlayerUseHut { pos });
+    apply(&mut queue, &mut world, actor);
+
+    let entity = world.entities.get(actor).unwrap();
+    assert_eq!(entity.state, crate::simulation::EntityState::Lying);
+    assert_eq!(entity.pos, WorldPos::of_tile_center(pos));
+    assert!(entity.is_inside_hut(&world), "человек должен быть внутри шалаша");
+    assert!(world.hut_is_resident(pos, actor), "место жителя занято");
+
+    queue.push(Command::PlayerUseHut { pos });
+    apply(&mut queue, &mut world, actor);
+
+    let entity = world.entities.get(actor).unwrap();
+    assert_eq!(entity.state, crate::simulation::EntityState::Standing);
+    assert!(!entity.is_inside_hut(&world), "после выхода человек снова виден");
+    assert!(!world.hut_is_resident(pos, actor), "место жителя освобождено");
+}
+
+/// Выход движением (без повторного ПКМ) освобождает место жителя на
+/// ближайшем тике симуляции: слот шалаша не «протекает».
+#[test]
+fn hut_claim_released_when_resident_walks_out() {
+    let (mut world, actor, pos) = setup();
+    world.set_object(pos, Some(WorldObject::building(BuildingKind::Hut)));
+
+    let mut queue = CommandQueue::default();
+    queue.push(Command::PlayerUseHut { pos });
+    apply(&mut queue, &mut world, actor);
+    assert!(world.hut_is_resident(pos, actor), "после входа место занято");
+
+    // Контроллер выставил ходьбу; тик мира чистит заявку вышедшего.
+    actions::step_direction(&mut world, actor, (1.0, 0.0));
+    world.tick_entities(1, Some(actor));
+
+    assert!(
+        !world.hut_is_resident(pos, actor),
+        "вышедший движением больше не жилец"
+    );
+    assert!(world.hut_has_space(pos), "место снова свободно");
+}
+
+/// Вход в шалаш вне радиуса взаимодействия не срабатывает.
+#[test]
+fn player_cannot_enter_distant_hut() {
+    let (mut world, actor, pos) = setup();
+    let far = TilePos { x: pos.x + 10, y: pos.y };
+    world.set_object(far, Some(WorldObject::building(BuildingKind::Hut)));
+
+    let mut queue = CommandQueue::default();
+    queue.push(Command::PlayerUseHut { pos: far });
+    apply(&mut queue, &mut world, actor);
+
+    let entity = world.entities.get(actor).unwrap();
+    assert_ne!(entity.state, crate::simulation::EntityState::Lying);
+    assert!(!entity.is_inside_hut(&world));
+}
+
+/// Третий человек в занятый шалаш не входит: вход уважает лимит жителей.
+#[test]
+fn player_cannot_enter_full_hut() {
+    let (mut world, actor, pos) = setup();
+    world.set_object(pos, Some(WorldObject::building(BuildingKind::Hut)));
+    let first = world
+        .entities
+        .spawn(EntityKind::Human, WorldPos::of_tile_center(pos));
+    let second = world
+        .entities
+        .spawn(EntityKind::Human, WorldPos::of_tile_center(pos));
+    assert!(world.claim_hut(pos, first));
+    assert!(world.claim_hut(pos, second));
+
+    let mut queue = CommandQueue::default();
+    queue.push(Command::PlayerUseHut { pos });
+    apply(&mut queue, &mut world, actor);
+
+    let entity = world.entities.get(actor).unwrap();
+    assert_ne!(entity.state, crate::simulation::EntityState::Lying);
+    assert!(!entity.is_inside_hut(&world));
 }
 
 /// Тайл постройки: не вода, без объекта и без лежащих предметов.
