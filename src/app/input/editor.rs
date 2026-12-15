@@ -9,12 +9,11 @@ use bevy::prelude::*;
 use crate::app::state::{CommandQueueRes, EditorSelection, GameMode, GameState, ToolCategory, WindowFocusState};
 use crate::rendering::{EntitySpriteVisuals, TextureAtlases};
 use crate::simulation::commands::Command;
-use crate::simulation::containers;
 use crate::simulation::objects::{ObjectKind, WorldObject};
 use crate::simulation::world::WorldPos;
 use crate::simulation::TILE_SIZE;
 use crate::ui::bottom_panel::{PanelMenu, PanelMenuState};
-use crate::ui::building_inspector::BuildingInspectorUi;
+use crate::ui::building_inspector::{BuildingInspectorUi, inspectable};
 use crate::ui::{BlocksWorldInput, cursor_over_ui};
 
 use super::helpers::{cursor_world_pos, cursor_world_tile, entity_at};
@@ -181,7 +180,8 @@ pub(crate) fn editor_entity_drag(
     };
 
     // Нажатие СКМ: существо — перетаскивание/инспектор существа,
-    // постройка с контейнером — инспектор постройки, мимо — закрыть окно.
+    // инспектируемая постройка (контейнер или шалаш) — инспектор
+    // постройки, мимо — закрыть окно.
     if mouse.just_pressed(MouseButton::Middle) {
         *dragged = None;
         *drag_distance = 0.0;
@@ -202,10 +202,9 @@ pub(crate) fn editor_entity_drag(
         } else if world
             .object_at(tile)
             .map(|object| object.kind)
-            .and_then(containers::capacity)
-            .is_some()
+            .is_some_and(inspectable)
         {
-            // Постройка с контейнером: повторный клик закрывает окно.
+            // Инспектируемая постройка: повторный клик закрывает окно.
             building.open = if building.open == Some(tile) {
                 None
             } else {

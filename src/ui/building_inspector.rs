@@ -1,6 +1,8 @@
-//! Окно-инспектор постройки в наблюдателе. Показывает слоты контейнера 
-//! и позволяет перетаскивать предметы внутри него и выбрасывать их 
-//! на землю — как в инспекторе существа.
+//! Окно-инспектор постройки в наблюдателе. У построек с контейнером
+//! показывает слоты и позволяет перетаскивать предметы внутри него и
+//! выбрасывать их на землю — как в инспекторе существа. У шалаша вместо
+//! слотов — список жителей: кто внутри (зелёным), кто снаружи (красным),
+//! свободные места подписаны «пусто».
 //!
 //! Мир мутрует только применение команд: окно читает контейнер и ставит
 //! `Command::ContainerMoveItem` / `Command::ContainerDropItem`. Окно живёт
@@ -15,8 +17,10 @@ use bevy::prelude::*;
 use crate::app::state::{ClockRes, CommandQueueRes, GameMode, GameState};
 use crate::simulation::commands::Command;
 use crate::simulation::containers;
+use crate::simulation::entities::EntityState;
 use crate::simulation::items::ItemStack;
-use crate::simulation::objects::ObjectKind;
+use crate::simulation::objects::{BuildingKind, ObjectKind};
+use crate::simulation::world::HUT_CAPACITY;
 use crate::simulation::TilePos;
 use crate::ui::bottom_panel::FitDone;
 use crate::ui::icons::UiIcons;
@@ -39,10 +43,21 @@ impl Plugin for BuildingInspectorPlugin {
                 sync_building_inspector,
                 building_inspector_drag,
                 // Порядок между перерисовками не важен, планировщик может выполнять их параллельно.
-                (refresh_building_inspector, refresh_building_indicators),
+                (
+                    refresh_building_inspector,
+                    refresh_building_indicators,
+                    refresh_hut_residents,
+                ),
             ).chain(),
         );
     }
+}
+
+/// Открывается ли инспектор для постройки: контейнерные станции и шалаш
+/// (у шалаша вместо слотов — список жителей).
+pub(crate) fn inspectable(kind: ObjectKind) -> bool {
+    containers::capacity(kind).is_some()
+        || kind == ObjectKind::Building(BuildingKind::Hut)
 }
 
 /// Состояние окна-инспектора постройки. `open` — тайл постройки, чьё окно
@@ -79,6 +94,14 @@ pub(crate) struct BuildingInspectorRoot;
 #[derive(Component)]
 struct BuildingInspectorPanel;
 
+/// Часть строки жителя шалаша: `status == false` — id/пол/возраст/роль,
+/// `status == true` — цветная подпись «внутри» / «снаружи».
+#[derive(Component)]
+struct HutResidentText {
+    slot: usize,
+    status: bool,
+}
+
 /// Синхронизирует окно с целью: открытие/переключение постройки
 /// пересобирает окно, закрытие (ESC, повторный клик, смена режима,
 /// удаление постройки) сносит корень.
@@ -89,14 +112,14 @@ fn sync_building_inspector(
     font: Res<UiFont>,
     roots: Query<Entity, With<BuildingInspectorRoot>>,
 ) {
-    // Окно живёт только в наблюдателе и только у постройки с контейнером;
-    // модальные меню (творческое, пауза) его закрывают. Вид постройки нужен
-    // и для проверки «есть контейнер», и для сборки окна — ищем один раз.
+    // Окно живёт только в наблюдателе и только у инспектируемой постройки
+    // (контейнер или шалаш); модальные меню (творческое, пауза) его
+    // закрывают. Вид постройки нужен и для проверки, и для сборки окна —
+    // ищем один раз.
     let target = if state.mode == GameMode::Observer && state.active_menu.is_none() {
         ui.open.and_then(|pos| {
             let kind = state.world.as_ref()?.object_at(pos)?.kind;
-            containers::capacity(kind)?;
-            Some((pos, kind))
+            inspectable(kind).then_some((pos, kind))
         })
     } else {
         None
@@ -124,7 +147,8 @@ fn sync_building_inspector(
     spawn_building_inspector(&mut commands, kind, &font);
 }
 
-/// Строит окно инспектора постройки: заголовок и слоты контейнера по раскладке вида.
+/// Строит окно инспектора постройки: заголовок и слоты контейнера по
+/// раскладке вида либо список жителей у шалаша.
 fn spawn_building_inspector(commands: &mut Commands, kind: ObjectKind, font: &UiFont) {
     commands
         .spawn((
@@ -166,8 +190,70 @@ fn spawn_building_inspector(commands: &mut Commands, kind: ObjectKind, font: &Ui
                         },
                         TextColor(style::TEXT),
                     ));
-                    spawn_container_slots(panel, font, kind);
+                    if kind == ObjectKind::Building(BuildingKind::Hut) {
+                        spawn_hut_residents(panel, font);
+                    } else {
+                        spawn_container_slots(panel, font, kind);
+                    }
                 });
+        });
+}
+
+/// Список жителей шалаша: постоянные строки на каждое место (2), текст
+/// строк и цвет статуса обновляет `refresh_hut_residents` без пересборки
+/// окна. Пустое место подписано «пусто».
+fn spawn_hut_residents(panel: &mut ChildSpawnerCommands, font: &UiFont) {
+    panel.spawn((
+        Text::new("Жители"),
+        TextFont {
+            font: font.0.clone().into(),
+            font_size: 13.0.into(),
+            ..default()
+        },
+        TextColor(style::TEXT_DIM),
+    ));
+    panel
+        .spawn(Node {
+            flex_direction: FlexDirection::Column,
+            row_gap: Val::Px(4.0),
+            ..default()
+        })
+        .with_children(|list| {
+            for slot in 0..HUT_CAPACITY {
+                list.spawn(Node {
+                    flex_direction: FlexDirection::Row,
+                    align_items: AlignItems::Center,
+                    column_gap: Val::Px(6.0),
+                    ..default()
+                })
+                .with_children(|row| {
+                    // Основная часть: id, пол, возраст, роль.
+                    row.spawn((
+                        Text::new("пусто"),
+                        TextFont {
+                            font: font.0.clone().into(),
+                            font_size: 12.0.into(),
+                            ..default()
+                        },
+                        TextColor(style::TEXT_DIM),
+                        HutResidentText {
+                            slot,
+                            status: false,
+                        },
+                    ));
+                    // Статус отдельным узлом: зелёный «внутри» / красный «снаружи».
+                    row.spawn((
+                        Text::new(""),
+                        TextFont {
+                            font: font.0.clone().into(),
+                            font_size: 12.0.into(),
+                            ..default()
+                        },
+                        TextColor(style::TEXT_DIM),
+                        HutResidentText { slot, status: true },
+                    ));
+                });
+            }
         });
 }
 
@@ -352,6 +438,74 @@ fn refresh_building_inspector(
                     text.0.clone_from(&scratch);
                 }
             }
+        }
+    }
+}
+
+/// Перерисовка списка жителей шалаша. Берёт заявленные места из мира,
+/// показывает для каждого id/пол/возраст/роль и цветной статус; свободное
+/// место — «пусто». Пишет текст и цвет только при реальном изменении.
+fn refresh_hut_residents(
+    ui: Res<BuildingInspectorUi>,
+    state: Res<GameState>,
+    mut rows: Query<(&HutResidentText, &mut Text, &mut TextColor)>,
+    // Буфер строки: форматирование без аллокации на каждый житель/кадр.
+    mut scratch: Local<String>,
+) {
+    let Some(pos) = ui.open else {
+        return;
+    };
+    if rows.is_empty() {
+        return;
+    }
+    let Some(world) = state.world.as_ref() else {
+        return;
+    };
+    let residents = world.hut_residents(pos);
+
+    for (row, mut text, mut color) in &mut rows {
+        let id = residents[row.slot];
+        let (want_text, want_color) = if row.status {
+            if id == 0 {
+                ("", style::TEXT_DIM)
+            } else {
+                let inside = world.entities.get(id).is_some_and(|entity| {
+                    entity.state == EntityState::Lying && entity.pos.tile() == pos
+                });
+                if inside {
+                    ("внутри", style::GREEN)
+                } else {
+                    ("снаружи", style::RED)
+                }
+            }
+        } else if id == 0 {
+            ("пусто", style::TEXT_DIM)
+        } else {
+            scratch.clear();
+            if let Some(entity) = world.entities.get(id) {
+                let role = entity
+                    .mind
+                    .as_ref()
+                    .map_or("—", |mind| mind.social_role.label());
+                let _ = write!(
+                    scratch,
+                    "Человек #{id} · пол: {} · возраст: {} лет · роль: {role}",
+                    entity.gender.label(),
+                    entity.age_years(),
+                );
+            } else {
+                // Житель мог исчезнуть до ближайшей чистки заявок мира:
+                // показываем хотя бы id, статус остаётся «снаружи».
+                let _ = write!(scratch, "Человек #{id}");
+            }
+            (scratch.as_str(), style::TEXT)
+        };
+        if text.as_str() != want_text {
+            text.0.clear();
+            text.0.push_str(want_text);
+        }
+        if color.0 != want_color {
+            color.0 = want_color;
         }
     }
 }

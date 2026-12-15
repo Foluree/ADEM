@@ -205,9 +205,12 @@ pub(crate) struct AiScratch {
     pub(crate) study_requests: Vec<(u64, u64, u16)>,
 }
 
+/// Число мест в шалаше.
+pub const HUT_CAPACITY: usize = 2;
+
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct HutClaim {
-    pub residents: [u64; 2],
+    pub residents: [u64; HUT_CAPACITY],
 }
 
 impl World {
@@ -527,6 +530,15 @@ impl World {
     #[cfg(test)]
     pub fn hut_claim(&self, pos: TilePos) -> Option<&HutClaim> {
         self.hut_claims.get(&pos)
+    }
+
+    /// Заявленные жители шалаша (0 — свободное место). Копия массива:
+    /// окно инспектора обновляется каждый кадр, и ему не нужна ссылка
+    /// на карту заявок.
+    pub fn hut_residents(&self, pos: TilePos) -> [u64; HUT_CAPACITY] {
+        self.hut_claims
+            .get(&pos)
+            .map_or([0; HUT_CAPACITY], |claim| claim.residents)
     }
 
     pub fn hut_has_space(&self, pos: TilePos) -> bool {
