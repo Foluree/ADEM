@@ -415,3 +415,47 @@ fn human_sleeps_in_hut_at_night() {
     let dist = entity.pos.dist(WorldPos::of_tile_center(hut_pos));
     assert!(dist <= 1.0, "человек должен дойти до шалаша, дистанция {dist}");
 }
+
+/// Жилец разрушенного шалаша теряет привязку и ночью занимает другой
+/// шалаш.
+#[test]
+fn human_finds_new_hut_after_home_destroyed() {
+    let mut world = World::new(WorldSize::new(256), 1);
+    let home = TilePos { x: 20, y: 20 };
+    let other_hut = TilePos { x: 24, y: 20 };
+    let start_pos = TilePos { x: 22, y: 20 };
+    for x in 18..=28 {
+        world.set_terrain(TilePos { x, y: 20 }, TileType::Grass);
+    }
+    world.set_object(home, Some(WorldObject::building(BuildingKind::Hut)));
+    world.set_object(other_hut, Some(WorldObject::building(BuildingKind::Hut)));
+    let id = world
+        .entities
+        .spawn(EntityKind::Human, WorldPos::of_tile_center(start_pos));
+    assert!(world.claim_hut(home, id));
+    {
+        let mind = world.entities.get_mut(id).unwrap().mind.as_mut().unwrap();
+        mind.known_hut = Some(home);
+        mind.goal = Some(HumanGoal::Hut(home));
+        mind.next_think_tick = 0;
+    }
+    world.set_object(home, None);
+    assert!(!world.hut_is_resident(home, id));
+    assert_eq!(
+        world.entities.get(id).unwrap().mind.as_ref().unwrap().known_hut,
+        None
+    );
+
+    let start = hour_tick(22);
+    for tick in start..start + 500 {
+        world.tick_entities(tick, None);
+    }
+    assert!(
+        world.hut_is_resident(other_hut, id),
+        "жилец должен найти другой шалаш"
+    );
+    let entity = world.entities.get(id).unwrap();
+    assert_eq!(entity.state, EntityState::Lying, "в новом шалаше человек лежит");
+    let dist = entity.pos.dist(WorldPos::of_tile_center(other_hut));
+    assert!(dist <= 1.0, "человек должен дойти до нового шалаша, дистанция {dist}");
+}

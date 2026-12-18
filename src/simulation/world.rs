@@ -8,7 +8,7 @@ use super::combat::{Projectile, StuckSpear};
 use super::containers::Container;
 use super::crafts::CraftBook;
 use super::crops::Crop;
-use super::entities::{EntityState, EntityStore, FaunaScratch, LandSearchScratch};
+use super::entities::{EntityStore, FaunaScratch, HumanGoal, LandSearchScratch};
 use super::heightmap::SEA_LEVEL;
 use super::item_entity::{ItemEntities, ItemEntity, ItemScratch};
 use super::items::ItemStack;
@@ -205,9 +205,12 @@ pub(crate) struct AiScratch {
     pub(crate) study_requests: Vec<(u64, u64, u16)>,
 }
 
+/// Число мест в шалаше.
+pub const HUT_CAPACITY: usize = 2;
+
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct HutClaim {
-    pub residents: [u64; 2],
+    pub residents: [u64; HUT_CAPACITY],
 }
 
 impl World {
@@ -390,8 +393,27 @@ impl World {
         }
         if let Some(old) = old {
             self.object_index.remove(pos, old.kind);
-            if old.kind == ObjectKind::Building(BuildingKind::Hut) {
-                self.hut_claims.remove(&pos);
+            if old.kind == ObjectKind::Building(BuildingKind::Hut)
+                && let Some(claim) = self.hut_claims.remove(&pos)
+            {
+                // Шалаш снесён/разрушен: жильцы теряют дом и на ближайшем
+                // обдумывании ищут новый.
+                for id in claim.residents.into_iter().filter(|&id| id != 0) {
+                    let Some(mind) = self
+                        .entities
+                        .get_mut(id)
+                        .and_then(|entity| entity.mind.as_mut())
+                    else {
+                        continue;
+                    };
+                    if mind.known_hut == Some(pos) {
+                        mind.known_hut = None;
+                    }
+                    if mind.goal == Some(HumanGoal::Hut(pos)) {
+                        mind.goal = None;
+                    }
+                    mind.next_think_tick = 0;
+                }
             }
         }
         let (cpos, idx) = split_tile_pos(pos);
@@ -529,6 +551,15 @@ impl World {
         self.hut_claims.get(&pos)
     }
 
+    /// Заявленные жители шалаша (0 — свободное место). Копия массива:
+    /// окно инспектора обновляется каждый кадр, и ему не нужна ссылка
+    /// на карту заявок.
+    pub fn hut_residents(&self, pos: TilePos) -> [u64; HUT_CAPACITY] {
+        self.hut_claims
+            .get(&pos)
+            .map_or([0; HUT_CAPACITY], |claim| claim.residents)
+    }
+
     pub fn hut_has_space(&self, pos: TilePos) -> bool {
         self.hut_claims.get(&pos).is_none_or(HutClaim::has_space)
     }
@@ -539,41 +570,35 @@ impl World {
             .is_some_and(|claim| claim.is_resident(id))
     }
 
+    /// Привязывает человека к шалашу. Один человек живёт не больше чем в
+    /// одном шалаше: переезд освобождает прежнее место, но только если в
+    /// новом есть свободная заявка (полный шалаш не выселяет из старого).
     pub fn claim_hut(&mut self, pos: TilePos, id: u64) -> bool {
-        if !self
-            .object_at(pos)
-            .is_some_and(|obj| obj.kind == ObjectKind::Building(BuildingKind::Hut))
-            {
-                return false;
-            }
-            self.hut_claims.entry(pos).or_default().add(id)
+        if id == 0
+            || !self
+                .object_at(pos)
+                .is_some_and(|obj| obj.kind == ObjectKind::Building(BuildingKind::Hut))
+        {
+            return false;
+        }
+        if self
+            .hut_claims
+            .get(&pos)
+            .is_some_and(|claim| claim.is_resident(id))
+        {
+            return true;
+        }
+        if !self.hut_has_space(pos) {
+            return false;
+        }
+        self.release_hut_claims(id);
+        self.hut_claims.entry(pos).or_default().add(id)
     }
 
+    /// Снимает все заявки человека (смерть, удаление из мира).
     pub fn release_hut_claims(&mut self, id: u64) {
         self.hut_claims.retain(|_, claim| {
             claim.remove(id);
-            !claim.is_empty()
-        });
-    }
-
-    /// Снимает места жителей, которые уже не лежат внутри своего дома:
-    /// выход движением, утренняя цель ИИ, захват контроллером или
-    /// перетаскивание меняют состояние/тайл без вызова
-    /// `release_hut_claims`.
-    pub(crate) fn prune_hut_claims(&mut self) {
-        if self.hut_claims.is_empty() {
-            return;
-        }
-        let entities = &self.entities;
-        self.hut_claims.retain(|&pos, claim| {
-            for id in claim.residents.into_iter().filter(|&id| id != 0) {
-                let inside = entities
-                    .get(id)
-                    .is_some_and(|e| e.state == EntityState::Lying && e.pos.tile() == pos);
-                if !inside {
-                    claim.remove(id);
-                }
-            }
             !claim.is_empty()
         });
     }
@@ -607,7 +632,7 @@ impl HutClaim {
         }
     }
     pub fn is_empty(&self) -> bool {
-        self.residents == [0; 2]
+        self.residents.iter().all(|&id| id == 0)
     }
 }
 

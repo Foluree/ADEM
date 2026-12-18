@@ -853,6 +853,8 @@ pub fn enter_hut(world: &mut World, actor: u64, pos: TilePos, stay_ticks: u64) -
     true
 }
 
+/// Выход из шалаша. Заявка на дом сохраняется: жилец может находиться
+/// снаружи и вернуться к своему шалашу позже.
 pub fn exit_hut(world: &mut World, actor: u64) -> bool {
     let Some(entity) = world.entities.get(actor) else {
         return false;
@@ -870,7 +872,8 @@ pub fn exit_hut(world: &mut World, actor: u64) -> bool {
         entity.target = entity.pos;
         entity.stuck_ticks = 0;
     }
-    world.release_hut_claims(actor);
+    // Заявка на дом сохраняется: вышедший жилец остаётся жильцом своего
+    // шалаша и ночью вернётся к нему.
     true
 }
 

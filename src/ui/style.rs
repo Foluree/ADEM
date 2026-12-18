@@ -6,6 +6,9 @@ use bevy::prelude::*;
 
 pub const RED: Color = Color::srgba(0.96, 0.24, 0.24, 1.0);
 
+/// Положительный статус в списках (например, «внутри» у жителя шалаша).
+pub const GREEN: Color = Color::srgba(0.45, 0.85, 0.36, 0.95);
+
 pub const YELLOW: Color = Color::srgba(0.96, 0.84, 0.32, 1.0);
 
 // ##################################################
