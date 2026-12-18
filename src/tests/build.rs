@@ -1,7 +1,6 @@
 //! Тесты строительства: списание предметов (`Inventory::take_items`) и
 //! применение команды `PlayerBuild` (плата, проверка тайла). Игрок —
 //! захваченное существо: команды исполняются человеком мира по id.
-
 use crate::simulation::actions;
 use crate::simulation::crafts::CraftBook;
 use crate::simulation::commands::{Command, CommandQueue, buildable_at};
