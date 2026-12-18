@@ -6,7 +6,7 @@ use crate::simulation::actions;
 use crate::simulation::crafts::CraftBook;
 use crate::simulation::commands::{Command, CommandQueue, buildable_at};
 use crate::simulation::dirty::DirtyTiles;
-use crate::simulation::entities::EntityKind;
+use crate::simulation::entities::{EntityKind, HumanGoal};
 use crate::simulation::items::{ItemKind, ItemStack};
 use crate::simulation::objects::{BuildingKind, WorldObject};
 use crate::simulation::scheduler::Scheduler;
@@ -280,10 +280,10 @@ fn hut_claim_released_on_death() {
     assert!(world.hut_claim(pos).is_none(), "место умершего свободно");
 }
 
-/// Выход движением (без повторного ПКМ) освобождает место жителя на
-/// ближайшем тике симуляции: слот шалаша не «протекает».
+/// Выход движением не освобождает место: заявка на дом сохраняется, и
+/// жилец остаётся привязанным к своему шалашу, пока жив.
 #[test]
-fn hut_claim_released_when_resident_walks_out() {
+fn hut_claim_persists_when_resident_walks_out() {
     let (mut world, actor, pos) = setup();
     world.set_object(pos, Some(WorldObject::building(BuildingKind::Hut)));
 
@@ -292,13 +292,71 @@ fn hut_claim_released_when_resident_walks_out() {
     apply(&mut queue, &mut world, actor);
     assert!(world.hut_is_resident(pos, actor), "после входа место занято");
 
-    // Контроллер выставил ходьбу; тик мира чистит заявку вышедшего.
     actions::step_direction(&mut world, actor, (1.0, 0.0));
     world.tick_entities(1, Some(actor));
 
+    let entity = world.entities.get(actor).unwrap();
     assert!(
-        !world.hut_is_resident(pos, actor),
-        "вышедший движением больше не жилец"
+        !entity.is_inside_hut(&world),
+        "вышедший движением находится снаружи"
     );
-    assert!(world.hut_has_space(pos), "место снова свободно");
+    assert!(
+        world.hut_is_resident(pos, actor),
+        "вышедший движением остается жильцом"
+    );
+    assert_eq!(world.hut_residents(pos), [actor, 0]);
+}
+#[test]
+fn hut_removal_clears_resident_claims_and_memory() {
+    let (mut world, actor, pos) = setup();
+    world.set_object(pos, Some(WorldObject::building(BuildingKind::Hut)));
+    assert!(world.claim_hut(pos, actor));
+    {
+        let mind = world
+            .entities
+            .get_mut(actor)
+            .unwrap()
+            .mind
+            .as_mut()
+            .unwrap();
+        mind.known_hut = Some(pos);
+        mind.goal = Some(HumanGoal::Hut(pos));
+        mind.next_think_tick = 999;
+    }
+
+    world.set_object(pos, None);
+
+    assert!(world.hut_claim(pos).is_none(), "заявки на снесённый дом нет");
+    let mind = world.entities.get(actor).unwrap().mind.as_ref().unwrap();
+    assert_eq!(mind.known_hut, None, "память о снесённом доме сброшена");
+    assert_eq!(mind.goal, None, "цель идти в снесённый дом сброшена");
+    assert_eq!(mind.next_think_tick, 0, "ИИ пересмотрит цель сразу");
+}
+
+#[test]
+fn hut_resident_moves_between_huts_exclusively() {
+    let (mut world, actor, pos) = setup();
+    let other = TilePos { x: pos.x + 2, y: pos.y };
+    world.set_terrain(other, TileType::Grass);
+    world.set_object(pos, Some(WorldObject::building(BuildingKind::Hut)));
+    world.set_object(other, Some(WorldObject::building(BuildingKind::Hut)));
+    assert!(world.claim_hut(pos, actor));
+
+    assert!(world.claim_hut(other, actor));
+    assert!(!world.hut_is_resident(pos, actor));
+    assert!(world.hut_is_resident(other, actor));
+
+    let first = world
+        .entities
+        .spawn(EntityKind::Human, WorldPos::of_tile_center(pos));
+    let second = world
+        .entities
+        .spawn(EntityKind::Human, WorldPos::of_tile_center(pos));
+    assert!(world.claim_hut(pos, first));
+    assert!(world.claim_hut(pos, second));
+    assert!(!world.claim_hut(pos, actor), "мест в чужом шалаше нет");
+    assert!(
+        world.hut_is_resident(other, actor),
+        "полный шалаш не выселяет из старого дома"
+    );
 }

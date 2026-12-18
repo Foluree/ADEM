@@ -1,8 +1,6 @@
-//! Окно-инспектор постройки в наблюдателе. У построек с контейнером
-//! показывает слоты и позволяет перетаскивать предметы внутри него и
-//! выбрасывать их на землю — как в инспекторе существа. У шалаша вместо
-//! слотов — список жителей: кто внутри (зелёным), кто снаружи (красным),
-//! свободные места подписаны «пусто».
+//! Окно-инспектор постройки в наблюдателе. Показывает слоты контейнера 
+//! и позволяет перетаскивать предметы внутри него и выбрасывать их 
+//! на землю — как в инспекторе существа.
 //!
 //! Мир мутрует только применение команд: окно читает контейнер и ставит
 //! `Command::ContainerMoveItem` / `Command::ContainerDropItem`. Окно живёт
@@ -53,8 +51,6 @@ impl Plugin for BuildingInspectorPlugin {
     }
 }
 
-/// Открывается ли инспектор для постройки: контейнерные станции и шалаш
-/// (у шалаша вместо слотов — список жителей).
 pub(crate) fn inspectable(kind: ObjectKind) -> bool {
     containers::capacity(kind).is_some()
         || kind == ObjectKind::Building(BuildingKind::Hut)
@@ -89,18 +85,16 @@ struct BuildingDrag {
 #[derive(Component)]
 pub(crate) struct BuildingInspectorRoot;
 
-/// Панель окна (не фуллскрин-обёртка): отпускание перетаскивания за её
-/// пределами выбрасывает предмет на землю.
-#[derive(Component)]
-struct BuildingInspectorPanel;
-
-/// Часть строки жителя шалаша: `status == false` — id/пол/возраст/роль,
-/// `status == true` — цветная подпись «внутри» / «снаружи».
 #[derive(Component)]
 struct HutResidentText {
     slot: usize,
     status: bool,
 }
+
+/// Панель окна (не фуллскрин-обёртка): отпускание перетаскивания за её
+/// пределами выбрасывает предмет на землю.
+#[derive(Component)]
+struct BuildingInspectorPanel;
 
 /// Синхронизирует окно с целью: открытие/переключение постройки
 /// пересобирает окно, закрытие (ESC, повторный клик, смена режима,
@@ -112,10 +106,9 @@ fn sync_building_inspector(
     font: Res<UiFont>,
     roots: Query<Entity, With<BuildingInspectorRoot>>,
 ) {
-    // Окно живёт только в наблюдателе и только у инспектируемой постройки
-    // (контейнер или шалаш); модальные меню (творческое, пауза) его
-    // закрывают. Вид постройки нужен и для проверки, и для сборки окна —
-    // ищем один раз.
+    // Окно живёт только в наблюдателе и только у постройки с контейнером;
+    // модальные меню (творческое, пауза) его закрывают. Вид постройки нужен
+    // и для проверки «есть контейнер», и для сборки окна — ищем один раз.
     let target = if state.mode == GameMode::Observer && state.active_menu.is_none() {
         ui.open.and_then(|pos| {
             let kind = state.world.as_ref()?.object_at(pos)?.kind;
@@ -147,8 +140,7 @@ fn sync_building_inspector(
     spawn_building_inspector(&mut commands, kind, &font);
 }
 
-/// Строит окно инспектора постройки: заголовок и слоты контейнера по
-/// раскладке вида либо список жителей у шалаша.
+/// Строит окно инспектора постройки: заголовок и слоты контейнера по раскладке вида.
 fn spawn_building_inspector(commands: &mut Commands, kind: ObjectKind, font: &UiFont) {
     commands
         .spawn((
@@ -199,9 +191,6 @@ fn spawn_building_inspector(commands: &mut Commands, kind: ObjectKind, font: &Ui
         });
 }
 
-/// Список жителей шалаша: постоянные строки на каждое место (2), текст
-/// строк и цвет статуса обновляет `refresh_hut_residents` без пересборки
-/// окна. Пустое место подписано «пусто».
 fn spawn_hut_residents(panel: &mut ChildSpawnerCommands, font: &UiFont) {
     panel.spawn((
         Text::new("Жители"),
@@ -227,7 +216,6 @@ fn spawn_hut_residents(panel: &mut ChildSpawnerCommands, font: &UiFont) {
                     ..default()
                 })
                 .with_children(|row| {
-                    // Основная часть: id, пол, возраст, роль.
                     row.spawn((
                         Text::new("пусто"),
                         TextFont {
@@ -241,7 +229,6 @@ fn spawn_hut_residents(panel: &mut ChildSpawnerCommands, font: &UiFont) {
                             status: false,
                         },
                     ));
-                    // Статус отдельным узлом: зелёный «внутри» / красный «снаружи».
                     row.spawn((
                         Text::new(""),
                         TextFont {
@@ -442,14 +429,10 @@ fn refresh_building_inspector(
     }
 }
 
-/// Перерисовка списка жителей шалаша. Берёт заявленные места из мира,
-/// показывает для каждого id/пол/возраст/роль и цветной статус; свободное
-/// место — «пусто». Пишет текст и цвет только при реальном изменении.
 fn refresh_hut_residents(
     ui: Res<BuildingInspectorUi>,
     state: Res<GameState>,
     mut rows: Query<(&HutResidentText, &mut Text, &mut TextColor)>,
-    // Буфер строки: форматирование без аллокации на каждый житель/кадр.
     mut scratch: Local<String>,
 ) {
     let Some(pos) = ui.open else {
@@ -494,8 +477,6 @@ fn refresh_hut_residents(
                     entity.age_years(),
                 );
             } else {
-                // Житель мог исчезнуть до ближайшей чистки заявок мира:
-                // показываем хотя бы id, статус остаётся «снаружи».
                 let _ = write!(scratch, "Человек #{id}");
             }
             (scratch.as_str(), style::TEXT)
