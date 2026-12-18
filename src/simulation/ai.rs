@@ -10,9 +10,6 @@
 //! (`entities.rs`), ИИ только решает, куда идти и что делать, выставляя
 //! состояние/цель существа. Решения детерминированы: RNG события сеётся
 //! от (seed, id, тик) — `decision_rng`, состояние не сохраняется.
-
-use bevy::pbr::MeshBindGroups::GpuPreprocessing;
-
 use super::combat;
 use super::commands;
 use super::containers::{self, Container};

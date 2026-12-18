@@ -558,7 +558,7 @@ impl World {
         self.hut_claims
             .get(&pos)
             .map_or([0; HUT_CAPACITY], |claim| claim.residents)
-        }
+    }
 
     pub fn hut_has_space(&self, pos: TilePos) -> bool {
         self.hut_claims.get(&pos).is_none_or(HutClaim::has_space)
